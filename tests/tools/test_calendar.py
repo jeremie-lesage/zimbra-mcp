@@ -12,6 +12,7 @@ from zimbra_mcp.tools.calendar import (
     _is_true,
     _ms_to_datetime,
     _parse_input_datetime,
+    _parse_rrule,
     _parse_zimbra_date,
     _text,
     _wall_time,
@@ -302,6 +303,95 @@ class TestCreateEvent:
         )
         assert result["private"] is True
         assert client.create_appointment.call_args.kwargs["private"] is True
+
+    def test_not_recurring_by_default(self, cal_tools):
+        tools, client = cal_tools
+        client.create_appointment = MagicMock(return_value={"calItemId": "705"})
+
+        result = tools["create_event"](
+            subject="Lunch", start_datetime="2024-01-15 12:00", end_datetime="2024-01-15 13:00",
+        )
+        assert "recurrence" not in result
+        assert client.create_appointment.call_args.kwargs["recur"] is None
+
+    def test_recurring_event(self, cal_tools):
+        tools, client = cal_tools
+        client.create_appointment = MagicMock(return_value={"calItemId": "706"})
+
+        result = tools["create_event"](
+            subject="Monthly lunch",
+            start_datetime="2027-01-06 12:30",
+            end_datetime="2027-01-06 13:30",
+            recurrence="FREQ=MONTHLY;BYDAY=1WE",
+        )
+        assert result["success"] is True
+        assert result["recurrence"] == "FREQ=MONTHLY;BYDAY=1WE"
+        assert client.create_appointment.call_args.kwargs["recur"] == {
+            "add": {"rule": {"freq": "MON", "byday": {"wkday": [{"day": "WE", "ordwk": 1}]}}},
+        }
+
+    def test_invalid_recurrence(self, cal_tools):
+        tools, client = cal_tools
+        client.create_appointment = MagicMock()
+
+        result = tools["create_event"](
+            subject="Lunch",
+            start_datetime="2027-01-06 12:30",
+            end_datetime="2027-01-06 13:30",
+            recurrence="FREQ=FORTNIGHTLY",
+        )
+        assert result["success"] is False
+        assert "Invalid recurrence" in result["error"]
+        client.create_appointment.assert_not_called()
+
+
+class TestParseRrule:
+    def test_first_wednesday_of_month(self):
+        assert _parse_rrule("FREQ=MONTHLY;BYDAY=1WE") == {
+            "add": {"rule": {"freq": "MON", "byday": {"wkday": [{"day": "WE", "ordwk": 1}]}}},
+        }
+
+    def test_full_rule(self):
+        rule = _parse_rrule("RRULE:freq=weekly;interval=2;byday=MO,TH;wkst=MO;count=10")["add"]["rule"]
+        assert rule == {
+            "freq": "WEE",
+            "interval": {"ival": 2},
+            "count": {"num": 10},
+            "byday": {"wkday": [{"day": "MO"}, {"day": "TH"}]},
+            "wkst": {"day": "MO"},
+        }
+
+    def test_last_friday_until(self):
+        rule = _parse_rrule("FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20301231T235959Z")["add"]["rule"]
+        assert rule["byday"] == {"wkday": [{"day": "FR", "ordwk": -1}]}
+        assert rule["until"] == {"d": "20301231T235959Z"}
+
+    def test_number_lists(self):
+        rule = _parse_rrule("FREQ=YEARLY;BYMONTH=1,7;BYMONTHDAY=15;BYSETPOS=-1")["add"]["rule"]
+        assert rule["bymonth"] == {"molist": "1,7"}
+        assert rule["bymonthday"] == {"modaylist": "15"}
+        assert rule["bysetpos"] == {"poslist": "-1"}
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "",
+            "BYDAY=MO",
+            "FREQ=FORTNIGHTLY",
+            "FREQ=DAILY;COUNT=3;UNTIL=20301231",
+            "FREQ=DAILY;COUNT=0",
+            "FREQ=DAILY;COUNT=x",
+            "FREQ=DAILY;UNTIL=tomorrow",
+            "FREQ=WEEKLY;BYDAY=XX",
+            "FREQ=MONTHLY;BYDAY=aWE",
+            "FREQ=MONTHLY;BYMONTHDAY=a",
+            "FREQ=DAILY;FOO=1",
+            "FREQ=DAILY;COUNT",
+        ],
+    )
+    def test_invalid(self, value):
+        with pytest.raises(ValueError):
+            _parse_rrule(value)
 
 
 def _appt(comp_overrides=None, extra_invites=()):

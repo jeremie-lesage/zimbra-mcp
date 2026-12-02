@@ -631,6 +631,18 @@ class TestCreateAppointment:
         assert params["m"]["inv"]["comp"]["name"] == "Meeting"
         assert params["m"]["su"] == "Meeting"
         assert "class" not in params["m"]["inv"]["comp"]
+        assert "recur" not in params["m"]["inv"]["comp"]
+
+    def test_recurring(self, connected_client):
+        resp = _make_ok_response("CreateAppointmentResponse", {"calItemId": "706"})
+        _setup_response(connected_client, resp)
+
+        recur = {"add": {"rule": {"freq": "MON", "byday": {"wkday": [{"day": "WE", "ordwk": 1}]}}}}
+        connected_client.create_appointment(
+            subject="Lunch", start_time=1705312200000, end_time=1705315800000, recur=recur,
+        )
+        params = _get_request_params(connected_client)
+        assert params["m"]["inv"]["comp"]["recur"] == recur
 
     def test_private(self, connected_client):
         resp = _make_ok_response("CreateAppointmentResponse", {"calItemId": "702"})

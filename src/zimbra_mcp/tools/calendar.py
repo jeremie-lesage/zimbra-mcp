@@ -163,8 +163,9 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         all_day: bool = False,
         private: bool = False,
         send_invitations: bool = False,
+        recurrence: str | None = None,
     ) -> dict[str, Any]:
-        """Create a calendar event.
+        """Create a calendar event, optionally recurring.
 
         Args:
             subject: Event title
@@ -176,6 +177,9 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             all_day: All-day event (default: False)
             private: Private event, its details hidden from people who share the calendar (default: False)
             send_invitations: Email the invitation to the attendees; requires ZIMBRA_ENABLE_SEND (default: False)
+            recurrence: iCalendar RRULE making the event a series starting at start_datetime, e.g.
+                "FREQ=WEEKLY;BYDAY=MO,TH", "FREQ=MONTHLY;BYDAY=1WE" (first Wednesday of each month),
+                "FREQ=MONTHLY;BYDAY=-1FR;COUNT=6", "FREQ=YEARLY;UNTIL=20301231" (optional)
 
         Returns:
             Information about the created event
@@ -185,6 +189,13 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
                 "success": False,
                 "error": "Sending invitations is disabled (set ZIMBRA_ENABLE_SEND=true to enable it)",
             }
+
+        recur = None
+        if recurrence:
+            try:
+                recur = _parse_rrule(recurrence)
+            except ValueError as exc:
+                return {"success": False, "error": f"Invalid recurrence: {exc}"}
 
         start_dt = _parse_input_datetime(start_datetime, all_day)
         end_dt = _parse_input_datetime(end_datetime, all_day)
@@ -202,6 +213,7 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             all_day=all_day,
             private=private,
             send_invitations=send_invitations,
+            recur=recur,
         )
 
         invitations_sent = bool(attendees) and send_invitations
@@ -217,6 +229,8 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             "all_day": all_day,
             "private": private,
         }
+        if recur:
+            response["recurrence"] = recurrence
         if attendees:
             response["invitations_sent"] = invitations_sent
         if attendees and not invitations_sent:
@@ -429,6 +443,86 @@ def _series_invite(appt: dict[str, Any]) -> dict[str, Any] | None:
         if not _is_true(_first(inv.get("comp")).get("ex")):
             return inv
     return None
+
+
+_RRULE_FREQ = {
+    "SECONDLY": "SEC", "MINUTELY": "MIN", "HOURLY": "HOU", "DAILY": "DAI",
+    "WEEKLY": "WEE", "MONTHLY": "MON", "YEARLY": "YEA",
+}
+_RRULE_DAYS = ("SU", "MO", "TU", "WE", "TH", "FR", "SA")
+_RRULE_LISTS = {
+    "BYSECOND": ("bysecond", "seclist"),
+    "BYMINUTE": ("byminute", "minlist"),
+    "BYHOUR": ("byhour", "hrlist"),
+    "BYMONTHDAY": ("bymonthday", "modaylist"),
+    "BYYEARDAY": ("byyearday", "yrdaylist"),
+    "BYWEEKNO": ("byweekno", "wklist"),
+    "BYMONTH": ("bymonth", "molist"),
+    "BYSETPOS": ("bysetpos", "poslist"),
+}
+
+
+def _parse_rrule(value: str) -> dict[str, Any]:
+    """Convert an iCalendar RRULE ("FREQ=MONTHLY;BYDAY=1WE") into a Zimbra "recur" element.
+
+    Raises:
+        ValueError: if the rule is malformed or uses an unsupported part
+    """
+    parts: dict[str, str] = {}
+    for item in value.strip().removeprefix("RRULE:").split(";"):
+        if not item:
+            continue
+        key, sep, val = item.partition("=")
+        if not sep or not val:
+            raise ValueError(f"Malformed recurrence part: {item!r}")
+        parts[key.strip().upper()] = val.strip().upper()
+
+    freq = _RRULE_FREQ.get(parts.pop("FREQ", ""))
+    if freq is None:
+        raise ValueError("Recurrence needs FREQ=DAILY, WEEKLY, MONTHLY or YEARLY")
+    rule: dict[str, Any] = {"freq": freq}
+
+    if "COUNT" in parts and "UNTIL" in parts:
+        raise ValueError("Recurrence cannot have both COUNT and UNTIL")
+    if "INTERVAL" in parts:
+        rule["interval"] = {"ival": _positive_int(parts.pop("INTERVAL"), "INTERVAL")}
+    if "COUNT" in parts:
+        rule["count"] = {"num": _positive_int(parts.pop("COUNT"), "COUNT")}
+    if "UNTIL" in parts:
+        until = parts.pop("UNTIL")
+        _parse_zimbra_date(until)
+        rule["until"] = {"d": until}
+    if "BYDAY" in parts:
+        rule["byday"] = {"wkday": [_rrule_weekday(day) for day in parts.pop("BYDAY").split(",")]}
+    if "WKST" in parts:
+        rule["wkst"] = {"day": _rrule_weekday(parts.pop("WKST"))["day"]}
+    for key, (element, attr) in _RRULE_LISTS.items():
+        if key not in parts:
+            continue
+        numbers = parts.pop(key).split(",")
+        for number in numbers:
+            int(number)
+        rule[element] = {attr: ",".join(numbers)}
+
+    if parts:
+        raise ValueError(f"Unsupported recurrence part: {', '.join(parts)}")
+    return {"add": {"rule": rule}}
+
+
+def _positive_int(value: str, name: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise ValueError(f"{name} must be a positive number")
+    return number
+
+
+def _rrule_weekday(value: str) -> dict[str, Any]:
+    day = value[-2:]
+    if day not in _RRULE_DAYS:
+        raise ValueError(f"Invalid recurrence day: {value!r}")
+    if len(value) == 2:
+        return {"day": day}
+    return {"day": day, "ordwk": int(value[:-2])}
 
 
 def _parse_input_datetime(value: str, all_day: bool) -> datetime:

@@ -602,6 +602,7 @@ class ZimbraClient:
         all_day: bool = False,
         private: bool = False,
         send_invitations: bool = False,
+        recur: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Create a calendar event.
 
@@ -615,6 +616,7 @@ class ZimbraClient:
             all_day: All-day event
             private: Private event (class PRI)
             send_invitations: Email the invitation to the attendees
+            recur: Zimbra "recur" element making the event a series
 
         Returns:
             Information about the created event
@@ -652,6 +654,9 @@ class ZimbraClient:
 
         if private:
             inv["comp"]["class"] = "PRI"
+
+        if recur:
+            inv["comp"]["recur"] = recur
 
         params = {"m": {"inv": inv, "su": subject}}
         if description:
