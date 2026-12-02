@@ -132,7 +132,8 @@ Examples:
 - `tag:important` - Emails with "important" tag
 - `subject:meeting` - Subject containing "meeting"
 - `has:attachment` - Emails with attachments
-- `after:2024-01-01 before:2024-12-31` - Date range (ISO or MM/DD/YYYY)
+- `after:2024-01-01 before:2024-12-31` - Date range, both days excluded (ISO or MM/DD/YYYY, never DD/MM/YYYY, whatever the account language)
+- `date:2024-01-15`, `date:>=2024-01-01` - A given day, or a comparison
 - `is:unread` - Unread emails
 - `is:flagged` - Flagged emails
 
