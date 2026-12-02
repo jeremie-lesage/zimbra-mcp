@@ -116,6 +116,28 @@ class TestGetCalendarEvents:
         assert result["count"] == 1
         assert result["events"][0]["name"] == "Team Meeting"
         assert result["events"][0]["duration_minutes"] == 60
+        assert result["events"][0]["organizer"] == "boss@test.com"
+        assert result["events"][0]["is_organizer"] is False
+
+    def test_own_event_without_organizer(self, cal_tools):
+        tools, client = cal_tools
+        client.search_calendar = MagicMock(return_value={
+            "appt": [{"id": "501", "name": "Alone", "isOrg": True, "inst": [{"s": 1705312200000}]}],
+        })
+
+        event = tools["get_calendar_events"](start_date="2024-01-15", days=1)["events"][0]
+        assert event["organizer"] == "test@example.com"
+        assert event["is_organizer"] is True
+
+    def test_no_organizer_at_all(self, cal_tools):
+        tools, client = cal_tools
+        client.search_calendar = MagicMock(return_value={
+            "appt": [{"id": "502", "name": "Unknown", "inst": [{"s": 1705312200000}]}],
+        })
+
+        event = tools["get_calendar_events"](start_date="2024-01-15", days=1)["events"][0]
+        assert event["organizer"] is None
+        assert event["is_organizer"] is False
 
     def test_get_events_empty(self, cal_tools):
         tools, client = cal_tools
@@ -209,6 +231,26 @@ class TestGetEventDetails:
         assert len(result["attendees"]) == 1
         assert result["attendees"][0]["email"] == "alice@test.com"
         assert result["alarm"]["minutes_before"] == 10
+        assert result["organizer"] == {"email": "boss@test.com", "name": "Boss"}
+        assert result["is_organizer"] is False
+
+    def test_own_event_without_organizer(self, cal_tools):
+        tools, client = cal_tools
+        client.get_appointment = MagicMock(return_value={
+            "appt": {"id": "503", "inv": [{"comp": [{"name": "Alone", "isOrg": True}]}]},
+        })
+
+        result = tools["get_event_details"]("503")
+        assert result["organizer"] == {"email": "test@example.com", "name": None}
+        assert result["is_organizer"] is True
+
+    def test_organizer_as_list(self, cal_tools):
+        tools, client = cal_tools
+        client.get_appointment = MagicMock(return_value={
+            "appt": {"id": "504", "inv": [{"comp": [{"name": "Listed", "or": [{"a": "boss@test.com"}]}]}]},
+        })
+
+        assert tools["get_event_details"]("504")["organizer"] == {"email": "boss@test.com", "name": None}
 
 
 class TestCreateEvent:

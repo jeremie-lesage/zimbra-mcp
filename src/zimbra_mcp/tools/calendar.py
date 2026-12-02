@@ -70,7 +70,8 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
                     "duration_minutes": (inst.get("dur") or appt.get("dur") or 0) // 60000,
                     "all_day": _is_true(appt.get("allDay")),
                     "is_recurring": _is_true(appt.get("recur")),
-                    "organizer": appt.get("or", {}).get("a"),
+                    "organizer": _organizer(appt, client.config.user)["email"],
+                    "is_organizer": _is_true(appt.get("isOrg")),
                     "status": appt.get("status"),
                     "fragment": appt.get("fr", ""),
                 }
@@ -143,10 +144,8 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             "all_day": _is_true(comp.get("allDay")),
             "status": comp.get("status"),
             "class": comp.get("class", "PUB"),
-            "organizer": {
-                "email": comp.get("or", {}).get("a"),
-                "name": comp.get("or", {}).get("d"),
-            },
+            "organizer": _organizer(comp, client.config.user),
+            "is_organizer": _is_true(comp.get("isOrg")),
             "attendees": attendees,
             "recurrence": comp.get("recur"),
             "alarm": _extract_alarm(comp.get("alarm", [])),
@@ -432,6 +431,16 @@ def _first(value: Any) -> dict[str, Any]:
     if isinstance(value, list):
         return value[0] if value else {}
     return value or {}
+
+
+def _organizer(element: dict[str, Any], user: str) -> dict[str, str | None]:
+    """Return the organizer of an event, the account itself when it organizes an event without one."""
+    organizer = _first(element.get("or"))
+    if organizer.get("a"):
+        return {"email": organizer["a"], "name": organizer.get("d")}
+    if _is_true(element.get("isOrg")):
+        return {"email": user, "name": None}
+    return {"email": None, "name": None}
 
 
 def _series_invite(appt: dict[str, Any]) -> dict[str, Any] | None:
