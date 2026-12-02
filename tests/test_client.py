@@ -231,6 +231,7 @@ class TestSearchMessages:
         assert params["types"] == "message"
         assert "fetch" not in params
         assert params["recip"] == 2
+        assert params["locale"] == {"_content": "en_US"}
 
 
 class TestGetMessage:

@@ -51,6 +51,30 @@ class TestConvertIsoDates:
     def test_no_dates(self):
         assert _convert_iso_dates("in:inbox from:test") == "in:inbox from:test"
 
+    @pytest.mark.parametrize(
+        ("query", "expected"),
+        [
+            ("date:2026-12-02", "date:12/02/2026"),
+            ("date:2026-11-28", "date:11/28/2026"),
+            ("after:2026-12-01 before:2026-12-03", "after:12/01/2026 before:12/03/2026"),
+            ("after:2026-11-28 before:2026-11-30", "after:11/28/2026 before:11/30/2026"),
+            ("date:>=2026-12-01 date:<2026-12-03", "date:>=12/01/2026 date:<12/03/2026"),
+            ("mdate:>2026-01-05", "mdate:>01/05/2026"),
+            ("appt-start:>=2026-12-01", "appt-start:>=12/01/2026"),
+            ("-after:2026-12-01", "-after:12/01/2026"),
+            ("(date:2026-12-02 OR date:2026-12-04)", "(date:12/02/2026 OR date:12/04/2026)"),
+        ],
+    )
+    def test_date_operators(self, query, expected):
+        assert _convert_iso_dates(query) == expected
+
+    @pytest.mark.parametrize(
+        "query",
+        ["subject:2026-12-02", "update:2026-12-02", "after:12/01/2026", "after:-7day", "date:2026-12-021"],
+    )
+    def test_left_unchanged(self, query):
+        assert _convert_iso_dates(query) == query
+
 
 class TestHtmlToText:
     def test_simple_html(self):

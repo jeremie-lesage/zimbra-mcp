@@ -18,8 +18,17 @@ from zimbra_mcp.config import ZimbraConfig
 from zimbra_mcp.tools.tags import ZIMBRA_COLORS
 
 
+_DATE_OPERATORS = (
+    "after", "before", "date", "mdate", "day", "week", "month", "year",
+    "appt-start", "appt-end", "conv-start", "conv-end",
+)
+_ISO_DATE_PATTERN = re.compile(
+    rf"\b((?:{'|'.join(_DATE_OPERATORS)}):[<>]?=?)(\d{{4}})-(\d{{2}})-(\d{{2}})\b"
+)
+
+
 def _convert_iso_dates(query: str) -> str:
-    """Convert ISO dates (YYYY-MM-DD) to Zimbra format (MM/DD/YYYY).
+    """Convert ISO dates (YYYY-MM-DD) of the date operators to Zimbra format (MM/DD/YYYY).
 
     Args:
         query: Search query
@@ -27,8 +36,7 @@ def _convert_iso_dates(query: str) -> str:
     Returns:
         Query with converted dates
     """
-    pattern = r"(after:|before:)(\d{4})-(\d{2})-(\d{2})"
-    return re.sub(pattern, r"\1\3/\4/\2", query)
+    return _ISO_DATE_PATTERN.sub(r"\1\3/\4/\2", query)
 
 
 def _html_to_text(html: str) -> str:
@@ -308,7 +316,10 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 - "from:john@example.com" : emails from John
                 - "tag:important" : emails with important tag
                 - "subject:meeting" : emails containing meeting in subject
-                - "after:2024-01-01 before:2024-12-31" : date range (ISO or MM/DD/YYYY)
+                - "after:2024-01-01 before:2024-12-31" : date range, both days excluded
+                - "date:2024-01-15", "date:>=2024-01-01" : a day, or a comparison
+                - Dates are YYYY-MM-DD or MM/DD/YYYY whatever the account language
+                  (never DD/MM/YYYY), or relative: "after:-7day", "date:0day" (today)
                 - "has:attachment" : emails with attachments
                 - Combinations: "in:inbox from:boss tag:urgent"
                 - Boolean operators: "from:john OR from:mary", "NOT is:read", "-tag:spam"

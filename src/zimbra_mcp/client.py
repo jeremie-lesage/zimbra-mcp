@@ -216,6 +216,7 @@ class ZimbraClient:
             "offset": offset,
             "types": types,
             "recip": 2,
+            "locale": {"_content": "en_US"},
         }
         return self.request("SearchRequest", "urn:zimbraMail", params)
 
