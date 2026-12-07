@@ -200,14 +200,16 @@ Zimbra has no dry run for filters, so `find_matching_filters` evaluates them its
 
 | Tool | Description |
 |------|-------------|
-| `get_calendar_events` | Events over a period |
-| `get_event_details` | Full details of an event |
+| `get_calendar_events` | Events over a period, with their organizer and whether you organize them (`is_organizer`) |
+| `get_event_details` | Full details of an event, including `is_organizer` |
 | `create_event` | Create an event, optionally private or recurring (iCalendar RRULE such as `FREQ=MONTHLY;BYDAY=1WE`), with attendees invited by email if requested |
 | `update_event` | Change the title, time, location, description or privacy of an event you organize |
 | `delete_event` | Move an event to the Trash |
 | `get_free_busy` | User availability |
 
 `update_event` only changes the fields it is given and keeps the rest of the event (recurrence, reminder, attendees). A recurring event is modified as a whole series, and attendees are not notified of the change.
+
+The Zimbra web client records no organizer on an event without attendees until it is saved again: the organizer returned for such an event you organize is your account, without a name.
 
 ## Security
 
