@@ -1,0 +1,13 @@
+accepted-advisories:
+  - id: GHSA-mmhr-3c5m-f64f
+    package: soupsieve
+    reason: CSS selectors never called (beautifulsoup4 only converts HTML to text); the fixed soupsieve requires Python >= 3.11.5, Python 3.10 stays on 2.10
+    expires: 2027-06-01
+  - id: GHSA-7g44-g9rc-x53w
+    package: soupsieve
+    reason: CSS selectors never called (beautifulsoup4 only converts HTML to text); the fixed soupsieve requires Python >= 3.11.5, Python 3.10 stays on 2.10
+    expires: 2027-06-01
+  - id: GHSA-6655-6qjp-jx7x
+    package: soupsieve
+    reason: CSS selectors never called (beautifulsoup4 only converts HTML to text); the fixed soupsieve requires Python >= 3.11.5, Python 3.10 stays on 2.10
+    expires: 2027-06-01
