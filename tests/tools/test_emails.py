@@ -154,6 +154,36 @@ class TestCreateDraftReply:
         assert "another mailbox" in result["note"]
 
 
+FOLDER_TREE = {"folder": {"id": "1", "name": "USER_ROOT", "folder": [
+    {"id": "2", "name": "Inbox", "u": 3, "n": 10},
+    {"id": "300", "name": "Administratif", "folder": [
+        {"id": "301", "name": "Plaine Dijonnaise", "u": 0, "n": 4},
+        {"id": "302", "name": "Écoles", "u": 0, "n": 1},
+    ]},
+]}}
+
+
+class TestFolderFilters:
+    @pytest.fixture
+    def tools(self, connected_client):
+        connected_client.get_folder = MagicMock(return_value=FOLDER_TREE)
+        return capture_tools(register_email_tools, connected_client)
+
+    def test_search_ignores_case_and_accents(self, tools):
+        assert [f["id"] for f in tools["search_folder"]("PLAINE")["folders"]] == ["301"]
+        assert [f["id"] for f in tools["search_folder"]("ecoles")["folders"]] == ["302"]
+
+    def test_search_compact(self, tools):
+        assert tools["search_folder"]("plaine", compact=True)["folders"] == [
+            {"id": "301", "path": "USER_ROOT/Administratif/Plaine Dijonnaise"},
+        ]
+
+    def test_list_compact_keeps_only_id_and_path(self, tools):
+        folders = tools["list_folders"](depth=None, compact=True)["folders"]
+        assert all(set(f) <= {"id", "path", "subfolder_count"} for f in folders)
+        assert {"id": "302", "path": "USER_ROOT/Administratif/Écoles"} in folders
+
+
 class TestCleanFragment:
     def test_padding_removed(self):
         assert _clean_fragment("Receipt ͏  ͏ ­ ‌  total") == "Receipt total"

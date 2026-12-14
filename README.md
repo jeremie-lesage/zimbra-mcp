@@ -81,8 +81,8 @@ re-authenticate automatically.
 | `search_emails` | Search with Zimbra syntax (in:inbox, from:, tag:, etc.), optionally restricted to a folder (`folder_id`) and its subfolders (`include_subfolders`), shared folders included |
 | `get_email` | Retrieve an email by ID with full body (`keep_links` keeps link URLs in the HTML converted to text) |
 | `download_attachment` | Download an attachment to a local file (never overwrites, confined to `ZIMBRA_DOWNLOAD_DIR` when set) |
-| `list_folders` | List mail folders, shared folders included, one level at a time: `path` picks the parent, `depth` the number of levels (`None` for the whole tree) |
-| `search_folder` | Search for a folder by name or path (case-insensitive partial match) |
+| `list_folders` | List mail folders, shared folders included, one level at a time: `path` picks the parent, `depth` the number of levels (`None` for the whole tree), `compact` keeps only id and path |
+| `search_folder` | Search for a folder by name or path (partial match ignoring case and accents; `compact` keeps only id and path) |
 | `create_folder` | Create a mail folder (`name`, `parent` path or ID, `color`); under a shared folder it is created in the owner's mailbox, and an existing folder is returned with `"created": false` |
 | `move_emails` | Move emails to a folder |
 | `mark_as_read` | Mark emails as read or unread |

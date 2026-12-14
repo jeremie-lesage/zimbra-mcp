@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import os
 import re
+import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -499,18 +500,20 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         return email_detail
 
     @mcp.tool()
-    def list_folders(path: str | None = None, depth: int | None = 1) -> dict[str, Any]:
+    def list_folders(path: str | None = None, depth: int | None = 1, compact: bool = False) -> dict[str, Any]:
         """List mail folders, including shared folders, level by level.
 
         Shared folders (and their subfolders) are flagged with "shared": true
         and the "owner" of the share. A folder whose subfolders lie beyond
         the requested depth carries "subfolder_count": browse it by passing
-        its path.
+        its path. The whole tree (depth=None) can be large: prefer compact=True,
+        or search_folder when you know part of the name.
 
         Args:
             path: Folder whose subfolders are listed, e.g. "Clients/ACME"
                 (default: the top level)
             depth: Number of levels returned below path (default: 1, None for all)
+            compact: Return only the id and path of each folder (default: False)
 
         Returns:
             Folders with their IDs, paths and counters
@@ -521,17 +524,20 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         for f in _root_folders(result):
             _flatten_folders(f, folders)
 
-        return {"folders": _folder_level(folders, path, depth)}
+        level = _folder_level(folders, path, depth)
+        return {"folders": _compact_folders(level) if compact else level}
 
     @mcp.tool()
-    def search_folder(name: str) -> dict[str, Any]:
+    def search_folder(name: str, compact: bool = False) -> dict[str, Any]:
         """Search for a folder by name or path.
 
-        Performs case-insensitive partial matching on both folder name and path.
+        Performs partial matching on both folder name and path, ignoring case
+        and accents ("plaine" finds "Administratif/Plaine Dijonnaise").
         Use this instead of list_folders when you know the folder name you're looking for.
 
         Args:
             name: Search term to match against folder name or path
+            compact: Return only the id and path of each folder (default: False)
 
         Returns:
             Matching folders with their IDs, paths, and counters
@@ -542,14 +548,14 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         for f in _root_folders(result):
             _flatten_folders(f, all_folders)
 
-        query_lower = name.lower()
+        query = _fold(name)
         matches = [
             f for f in all_folders
-            if query_lower in f["name"].lower() or query_lower in f["path"].lower()
+            if query in _fold(f["name"]) or query in _fold(f["path"])
         ]
 
         return {
-            "folders": matches,
+            "folders": _compact_folders(matches) if compact else matches,
             "query": name,
             "total": len(matches),
         }
@@ -1143,6 +1149,18 @@ def _flatten_folders(
 
     for subfolder in _subfolders(folder):
         _flatten_folders(subfolder, result, folder_path, shared_owner)
+
+
+def _fold(text: str) -> str:
+    """Lowercase text and strip its accents, for accent-insensitive matching."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _compact_folders(folders: list[dict]) -> list[dict]:
+    """Keep only the id and path of each folder (and subfolder_count when present)."""
+    keys = ("id", "path", "subfolder_count")
+    return [{key: folder[key] for key in keys if key in folder} for folder in folders]
 
 
 def _folder_level(folders: list[dict], path: str | None, depth: int | None) -> list[dict]:
