@@ -161,7 +161,8 @@ Examples:
 |------|-------------|
 | `search_contacts` | Search contacts (all fields). Use `"*"` or empty for all |
 | `get_contact` | Retrieve a contact by ID |
-| `create_contact` | Create a contact (name, full name, email, phone, company, etc.) |
+| `list_address_books` | List the contact address books (ID, path, contact count), shared ones included |
+| `create_contact` | Create a contact (name, full name, up to three emails, phones, company, work and home postal address, websites, etc.) |
 | `update_contact` | Update specific fields of an existing contact; a new first or last name also resets the full name unless `full_name` is given; `folder_id` moves it to another address book |
 | `delete_contact` | Delete contacts (Trash by default; hard delete requires `ZIMBRA_ENABLE_HARD_DELETE=true`) |
 

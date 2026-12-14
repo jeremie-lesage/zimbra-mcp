@@ -5,6 +5,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from zimbra_mcp.client import ZimbraClient
+from zimbra_mcp.tools.emails import _flatten_folders, _root_folders
 
 # Mapping from Python snake_case to Zimbra camelCase attribute names
 _ATTR_MAP = {
@@ -17,6 +18,20 @@ _ATTR_MAP = {
     "company": "company",
     "job_title": "jobTitle",
     "notes": "notes",
+    "email2": "email2",
+    "email3": "email3",
+    "work_street": "workStreet",
+    "work_city": "workCity",
+    "work_postal_code": "workPostalCode",
+    "work_state": "workState",
+    "work_country": "workCountry",
+    "work_url": "workURL",
+    "home_street": "homeStreet",
+    "home_city": "homeCity",
+    "home_postal_code": "homePostalCode",
+    "home_state": "homeState",
+    "home_country": "homeCountry",
+    "home_url": "homeURL",
 }
 
 # Reverse mapping for parsing responses
@@ -141,6 +156,26 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         }
 
     @mcp.tool()
+    def list_address_books() -> dict[str, Any]:
+        """List the contact address books, shared ones included.
+
+        Returns:
+            Address books with their ID (usable as folder_id in create_contact and
+            update_contact), path and contact count; shared ones carry "owner"
+        """
+        folders: list[dict] = []
+        for root in _root_folders(client.get_folder("/", traverse_mountpoints=True)):
+            _flatten_folders(root, folders)
+
+        keys = ("id", "path", "total_count", "shared", "owner")
+        books = [
+            {key: folder[key] for key in keys if key in folder}
+            for folder in folders
+            if folder.get("view") == "contact"
+        ]
+        return {"address_books": books, "total": len(books)}
+
+    @mcp.tool()
     def get_contact(contact_id: str) -> dict[str, Any]:
         """Retrieve a contact by its ID.
 
@@ -171,6 +206,20 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         notes: str | None = None,
         folder_id: str | None = None,
         full_name: str | None = None,
+        email2: str | None = None,
+        email3: str | None = None,
+        work_street: str | None = None,
+        work_city: str | None = None,
+        work_postal_code: str | None = None,
+        work_state: str | None = None,
+        work_country: str | None = None,
+        work_url: str | None = None,
+        home_street: str | None = None,
+        home_city: str | None = None,
+        home_postal_code: str | None = None,
+        home_state: str | None = None,
+        home_country: str | None = None,
+        home_url: str | None = None,
     ) -> dict[str, Any]:
         """Create a new contact.
 
@@ -184,23 +233,27 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             company: Company name
             job_title: Job title
             notes: Notes
-            folder_id: Folder ID (default: Contacts folder)
+            folder_id: Address book ID (default: Contacts; see list_address_books)
             full_name: Full name, stored as its own field by Zimbra
+            email2: Second email address
+            email3: Third email address
+            work_street: Work street address
+            work_city: Work city
+            work_postal_code: Work postal code
+            work_state: Work state or region
+            work_country: Work country
+            work_url: Work website
+            home_street: Home street address
+            home_city: Home city
+            home_postal_code: Home postal code
+            home_state: Home state or region
+            home_country: Home country
+            home_url: Personal website
 
         Returns:
             Information about the created contact
         """
-        attrs = _build_contact_attrs(
-            first_name=first_name,
-            last_name=last_name,
-            email=email,
-            mobile_phone=mobile_phone,
-            work_phone=work_phone,
-            home_phone=home_phone,
-            company=company,
-            job_title=job_title,
-            notes=notes,
-        )
+        attrs = _build_contact_attrs(**locals())
         if full_name is not None:
             attrs.append({"n": "fullName", "_content": full_name})
 
@@ -232,6 +285,20 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         notes: str | None = None,
         full_name: str | None = None,
         folder_id: str | None = None,
+        email2: str | None = None,
+        email3: str | None = None,
+        work_street: str | None = None,
+        work_city: str | None = None,
+        work_postal_code: str | None = None,
+        work_state: str | None = None,
+        work_country: str | None = None,
+        work_url: str | None = None,
+        home_street: str | None = None,
+        home_city: str | None = None,
+        home_postal_code: str | None = None,
+        home_state: str | None = None,
+        home_country: str | None = None,
+        home_url: str | None = None,
     ) -> dict[str, Any]:
         """Update an existing contact.
 
@@ -251,22 +318,27 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             job_title: Job title
             notes: Notes
             full_name: Full name, stored as its own field by Zimbra
-            folder_id: Move the contact to this address book (e.g. from Emailed Contacts to Contacts)
+            folder_id: Move the contact to this address book (e.g. from Emailed Contacts
+                to Contacts; see list_address_books)
+            email2: Second email address
+            email3: Third email address
+            work_street: Work street address
+            work_city: Work city
+            work_postal_code: Work postal code
+            work_state: Work state or region
+            work_country: Work country
+            work_url: Work website
+            home_street: Home street address
+            home_city: Home city
+            home_postal_code: Home postal code
+            home_state: Home state or region
+            home_country: Home country
+            home_url: Personal website
 
         Returns:
             Updated contact information
         """
-        attrs = _build_contact_attrs(
-            first_name=first_name,
-            last_name=last_name,
-            email=email,
-            mobile_phone=mobile_phone,
-            work_phone=work_phone,
-            home_phone=home_phone,
-            company=company,
-            job_title=job_title,
-            notes=notes,
-        )
+        attrs = _build_contact_attrs(**locals())
         if full_name is None and (first_name is not None or last_name is not None):
             current = _first_contact(client.get_contact(contact_id)).get("_attrs", {})
             full_name = _full_name(

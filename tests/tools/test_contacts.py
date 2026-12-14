@@ -196,6 +196,68 @@ class TestUpdateContact:
         assert result["success"] is False
 
 
+class TestExtendedFields:
+    def test_update_sends_address_and_web_fields(self, contact_tools):
+        tools, client = contact_tools
+        client.modify_contact = MagicMock(return_value={})
+        client.get_contact = MagicMock(return_value={"cn": {"id": "100", "_attrs": {}}})
+
+        tools["update_contact"](
+            "100", email2="b@x.test", work_street="1 rue X", work_postal_code="21000",
+            work_city="Dijon", work_url="https://x.test",
+        )
+        assert _sent_attrs(client) == {
+            "email2": "b@x.test", "workStreet": "1 rue X", "workPostalCode": "21000",
+            "workCity": "Dijon", "workURL": "https://x.test",
+        }
+
+    def test_create_sends_home_address(self, contact_tools):
+        tools, client = contact_tools
+        client.create_contact = MagicMock(return_value={"cn": {"id": "200", "_attrs": {}}})
+
+        tools["create_contact"](first_name="Ann", home_city="Lyon", home_country="France")
+        names = {a["n"]: a["_content"] for a in client.create_contact.call_args.args[1]}
+        assert names == {"firstName": "Ann", "homeCity": "Lyon", "homeCountry": "France"}
+
+    def test_parse_maps_extended_fields(self):
+        contact = _parse_contact({"id": "1", "_attrs": {"workCity": "Dijon", "email3": "c@x.test"}})
+        assert contact["work_city"] == "Dijon"
+        assert contact["email3"] == "c@x.test"
+
+
+class TestListAddressBooks:
+    def test_only_contact_folders(self, contact_tools):
+        tools, client = contact_tools
+        client.get_folder = MagicMock(return_value={"folder": {"id": "1", "name": "USER_ROOT", "folder": [
+            {"id": "2", "name": "Inbox", "view": "message", "n": 5},
+            {"id": "7", "name": "Contacts", "view": "contact", "n": 180},
+            {"id": "13", "name": "Emailed Contacts", "view": "contact", "n": 905},
+        ], "link": [
+            {"id": "50", "name": "Contacts de cindy", "view": "contact", "n": 712, "owner": "cindy@x.test"},
+        ]}})
+
+        result = tools["list_address_books"]()
+        assert result["address_books"] == [
+            {"id": "7", "path": "USER_ROOT/Contacts", "total_count": 180},
+            {"id": "13", "path": "USER_ROOT/Emailed Contacts", "total_count": 905},
+            {"id": "50", "path": "USER_ROOT/Contacts de cindy", "total_count": 712,
+             "shared": True, "owner": "cindy@x.test"},
+        ]
+
+
+class TestContactToolSchemas:
+    def test_tools_register_on_fastmcp(self, connected_client):
+        import asyncio
+
+        from mcp.server.fastmcp import FastMCP
+
+        server = FastMCP("test")
+        register_contact_tools(server, connected_client)
+        tools = {t.name: t for t in asyncio.run(server.list_tools())}
+        assert "work_postal_code" in tools["update_contact"].inputSchema["properties"]
+        assert "list_address_books" in tools
+
+
 class TestMoveContactClient:
     def test_request(self, connected_client):
         connected_client.request = MagicMock(return_value={})
