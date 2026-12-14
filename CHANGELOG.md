@@ -1,6 +1,22 @@
 # Changelog
 
 
+## [0.2.0] - 2026-12-14
+
+### Features
+
+- *(emails)* Add date_local, the email date in the account time zone
+- *(emails)* Fill reply drafts from the original and join its thread
+- *(folders)* Compact folder lists, accent-insensitive folder search
+- *(contacts)* Postal addresses, websites, extra emails and address books
+
+### Bug Fixes
+
+- *(emails)* Drop invisible preheader padding from HTML converted to text
+- *(contacts)* Keep the full name in step with first and last name, move contacts
+- *(emails)* Drop invisible padding from search fragments
+
+
 ## [0.1.1] - 2026-12-14
 
 ### Documentation
@@ -78,6 +94,7 @@
 - Add comprehensive tests for all client methods and tools
 - *(filters)* Cover rejected inputs and hypothetical headers
 
+[0.2.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/jeremie-lesage/zimbra-mcp/tree/0.1.0
 
