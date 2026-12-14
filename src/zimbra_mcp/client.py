@@ -806,6 +806,25 @@ class ZimbraClient:
         }
         return self.request("ModifyContactRequest", "urn:zimbraMail", params)
 
+    def move_contact(self, contact_id: str, folder_id: str) -> dict[str, Any]:
+        """Move a contact to another address book.
+
+        Args:
+            contact_id: Contact ID
+            folder_id: Target address book folder ID
+
+        Returns:
+            Operation result
+        """
+        params = {
+            "action": {
+                "id": contact_id,
+                "op": "move",
+                "l": folder_id,
+            }
+        }
+        return self.request("ContactActionRequest", "urn:zimbraMail", params)
+
     def delete_contacts(self, contact_ids: list[str], hard_delete: bool = False) -> dict[str, Any]:
         """Delete contacts.
 

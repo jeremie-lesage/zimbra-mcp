@@ -35,6 +35,18 @@ def _build_contact_attrs(**kwargs: str | None) -> list[dict[str, str]]:
     return attrs
 
 
+def _full_name(first_name: str | None, last_name: str | None) -> str:
+    """Join first and last name the way Zimbra displays them."""
+    return " ".join(part.strip() for part in (first_name, last_name) if part and part.strip())
+
+
+def _first_contact(result: dict[str, Any]) -> dict:
+    cn = result.get("cn", {})
+    if isinstance(cn, list):
+        return cn[0] if cn else {}
+    return cn
+
+
 def _parse_contact(cn: dict, folder_lookup: dict[str, str] | None = None) -> dict[str, Any]:
     """Parse a Zimbra contact response into a readable dict."""
     folder_id = cn.get("l")
@@ -158,6 +170,7 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         job_title: str | None = None,
         notes: str | None = None,
         folder_id: str | None = None,
+        full_name: str | None = None,
     ) -> dict[str, Any]:
         """Create a new contact.
 
@@ -172,6 +185,7 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             job_title: Job title
             notes: Notes
             folder_id: Folder ID (default: Contacts folder)
+            full_name: Full name, stored as its own field by Zimbra
 
         Returns:
             Information about the created contact
@@ -187,6 +201,8 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             job_title=job_title,
             notes=notes,
         )
+        if full_name is not None:
+            attrs.append({"n": "fullName", "_content": full_name})
 
         if not attrs:
             return {
@@ -196,11 +212,7 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
 
         result = client.create_contact(folder_id, attrs)
 
-        cn = result.get("cn", {})
-        if isinstance(cn, list):
-            cn = cn[0] if cn else {}
-
-        contact = _parse_contact(cn, _get_folder_lookup())
+        contact = _parse_contact(_first_contact(result), _get_folder_lookup())
         return {
             "success": True,
             "contact": contact,
@@ -218,10 +230,14 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         company: str | None = None,
         job_title: str | None = None,
         notes: str | None = None,
+        full_name: str | None = None,
+        folder_id: str | None = None,
     ) -> dict[str, Any]:
         """Update an existing contact.
 
-        Only provided fields will be updated; others remain unchanged.
+        Only provided fields will be updated; others remain unchanged. Changing
+        first_name or last_name also sets the full name to "first last", unless
+        full_name is given.
 
         Args:
             contact_id: Contact ID (obtained via search_contacts)
@@ -234,6 +250,8 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             company: Company name
             job_title: Job title
             notes: Notes
+            full_name: Full name, stored as its own field by Zimbra
+            folder_id: Move the contact to this address book (e.g. from Emailed Contacts to Contacts)
 
         Returns:
             Updated contact information
@@ -249,20 +267,27 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             job_title=job_title,
             notes=notes,
         )
+        if full_name is None and (first_name is not None or last_name is not None):
+            current = _first_contact(client.get_contact(contact_id)).get("_attrs", {})
+            full_name = _full_name(
+                first_name if first_name is not None else current.get("firstName"),
+                last_name if last_name is not None else current.get("lastName"),
+            )
+        if full_name is not None:
+            attrs.append({"n": "fullName", "_content": full_name})
 
-        if not attrs:
+        if not attrs and not folder_id:
             return {
                 "success": False,
-                "error": "At least one field must be provided",
+                "error": "At least one field or folder_id must be provided",
             }
 
-        result = client.modify_contact(contact_id, attrs)
+        if attrs:
+            client.modify_contact(contact_id, attrs)
+        if folder_id:
+            client.move_contact(contact_id, folder_id)
 
-        cn = result.get("cn", {})
-        if isinstance(cn, list):
-            cn = cn[0] if cn else {}
-
-        contact = _parse_contact(cn, _get_folder_lookup())
+        contact = _parse_contact(_first_contact(client.get_contact(contact_id)), _get_folder_lookup())
         return {
             "success": True,
             "contact": contact,

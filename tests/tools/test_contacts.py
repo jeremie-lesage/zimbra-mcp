@@ -132,21 +132,79 @@ class TestCreateContact:
         assert "At least one field" in result["error"]
 
 
-class TestUpdateContact:
-    def test_update(self, contact_tools):
+    def test_create_with_full_name(self, contact_tools):
         tools, client = contact_tools
-        client.modify_contact = MagicMock(return_value={
-            "cn": {"id": "100", "_attrs": {"firstName": "Updated"}}
-        })
+        client.create_contact = MagicMock(return_value={"cn": {"id": "200", "l": "7", "_attrs": {}}})
 
-        result = tools["update_contact"]("100", first_name="Updated")
+        tools["create_contact"](first_name="Ann", full_name="Dr Ann Lee")
+        attrs = client.create_contact.call_args.args[1]
+        assert {"n": "fullName", "_content": "Dr Ann Lee"} in attrs
+
+
+def _sent_attrs(client) -> dict[str, str]:
+    return {a["n"]: a["_content"] for a in client.modify_contact.call_args.args[1]}
+
+
+class TestUpdateContact:
+    @pytest.fixture
+    def stored(self, contact_tools):
+        tools, client = contact_tools
+        client.get_contact = MagicMock(return_value={"cn": {"id": "100", "l": "13", "_attrs": {
+            "firstName": "matthieu", "lastName": "fabre", "fullName": "matthieu fabre",
+        }}})
+        client.modify_contact = MagicMock(return_value={})
+        client.move_contact = MagicMock(return_value={})
+        return tools, client
+
+    def test_update(self, stored):
+        tools, client = stored
+
+        result = tools["update_contact"]("100", company="ACME")
         assert result["success"] is True
+        assert _sent_attrs(client) == {"company": "ACME"}
+
+    def test_names_recompute_full_name(self, stored):
+        tools, client = stored
+
+        tools["update_contact"]("100", first_name="Matthieu", last_name="FABRE")
+        assert _sent_attrs(client)["fullName"] == "Matthieu FABRE"
+
+    def test_one_name_keeps_the_stored_other(self, stored):
+        tools, client = stored
+
+        tools["update_contact"]("100", last_name="FABRE")
+        assert _sent_attrs(client)["fullName"] == "matthieu FABRE"
+
+    def test_explicit_full_name_wins(self, stored):
+        tools, client = stored
+
+        tools["update_contact"]("100", first_name="Matthieu", full_name="M. Fabre")
+        assert _sent_attrs(client)["fullName"] == "M. Fabre"
+
+    def test_move_only(self, stored):
+        tools, client = stored
+
+        result = tools["update_contact"]("100", folder_id="7")
+        assert result["success"] is True
+        client.modify_contact.assert_not_called()
+        client.move_contact.assert_called_once_with("100", "7")
 
     def test_update_empty_fails(self, contact_tools):
         tools, client = contact_tools
 
         result = tools["update_contact"]("100")
         assert result["success"] is False
+
+
+class TestMoveContactClient:
+    def test_request(self, connected_client):
+        connected_client.request = MagicMock(return_value={})
+
+        connected_client.move_contact("100", "7")
+        connected_client.request.assert_called_once_with(
+            "ContactActionRequest", "urn:zimbraMail",
+            {"action": {"id": "100", "op": "move", "l": "7"}},
+        )
 
 
 class TestDeleteContact:
