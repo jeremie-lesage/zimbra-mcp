@@ -39,11 +39,13 @@ def _convert_iso_dates(query: str) -> str:
     return _ISO_DATE_PATTERN.sub(r"\1\3/\4/\2", query)
 
 
-def _html_to_text(html: str) -> str:
+def _html_to_text(html: str, keep_links: bool = False) -> str:
     """Convert HTML to readable plain text.
 
     Args:
         html: HTML content to convert
+        keep_links: Write each link as `text <url>` (`<url>` alone when it has no text),
+            skipping mailto: and # anchors
 
     Returns:
         Plain text extracted from HTML
@@ -53,6 +55,9 @@ def _html_to_text(html: str) -> str:
     # Remove scripts and styles
     for element in soup(["script", "style", "head", "meta", "link"]):
         element.decompose()
+
+    if keep_links:
+        _inline_links(soup)
 
     # Replace <br> and <p> with line breaks
     for br in soup.find_all("br"):
@@ -74,6 +79,16 @@ def _html_to_text(html: str) -> str:
     text = text.strip()
 
     return text
+
+
+def _inline_links(soup: BeautifulSoup) -> None:
+    """Replace each `<a href>` with its text followed by `<url>`."""
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if not href or href.startswith("#") or href.lower().startswith("mailto:"):
+            continue
+        text = a.get_text(" ", strip=True)
+        a.replace_with(f"{text} <{href}>" if text else f"<{href}>")
 
 
 _HTML_TAGS = {
@@ -393,6 +408,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         msg_id: str,
         include_raw: bool = False,
         strip_html: bool = True,
+        keep_links: bool = False,
     ) -> dict[str, Any]:
         """Retrieve a complete email by its ID.
 
@@ -401,6 +417,8 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             include_raw: Include raw MIME message
             strip_html: Convert HTML to plain text (default: True).
                 Significantly reduces the size of HTML newsletters.
+            keep_links: With strip_html, keep link URLs in the text as `text <url>`
+                (default: False). mailto: links and # anchors are left out.
 
         Returns:
             Complete email with body, headers, and attachments
@@ -419,7 +437,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         if strip_html:
             for part in body_parts:
                 if part.get("content_type") == "text/html":
-                    part["content"] = _html_to_text(part["content"])
+                    part["content"] = _html_to_text(part["content"], keep_links=keep_links)
                     part["content_type"] = "text/plain (converted from HTML)"
 
         email_detail = {

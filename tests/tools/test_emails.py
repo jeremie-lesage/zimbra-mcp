@@ -92,6 +92,47 @@ class TestHtmlToText:
         assert "line2" in result
         assert "\n" in result
 
+    def test_links_dropped_by_default(self):
+        result = _html_to_text('<p><a href="https://x.test/doc.pdf">Download the PDF</a></p>')
+        assert result == "Download the PDF"
+
+    def test_keep_links_with_text(self):
+        result = _html_to_text(
+            '<p><a href="https://x.test/doc.pdf">Download <b>the PDF</b></a></p>', keep_links=True,
+        )
+        assert result == "Download the PDF <https://x.test/doc.pdf>"
+
+    def test_keep_links_without_text(self):
+        result = _html_to_text(
+            '<p>Before <a href="https://x.test/go"><img src="b.png"></a> after</p>', keep_links=True,
+        )
+        assert result == "Before <https://x.test/go> after"
+
+    def test_keep_links_skips_mailto_and_anchors(self):
+        result = _html_to_text(
+            '<p><a href="mailto:a@x.test">Write</a> <a href="#top">Top</a></p>', keep_links=True,
+        )
+        assert result == "Write Top"
+
+
+class TestGetEmailKeepLinks:
+    HTML_MESSAGE = {"m": {"id": "1", "mp": [{
+        "ct": "text/html", "body": True,
+        "content": '<p><a href="https://x.test/doc.pdf">PDF</a></p>',
+    }]}}
+
+    def _body(self, connected_client, **kwargs):
+        connected_client.get_message = MagicMock(return_value=self.HTML_MESSAGE)
+        tools = capture_tools(register_email_tools, connected_client)
+        result = tools["get_email"]("1", **kwargs)
+        return result["body"][0]["content"]
+
+    def test_default_drops_urls(self, connected_client):
+        assert self._body(connected_client) == "PDF"
+
+    def test_keep_links(self, connected_client):
+        assert self._body(connected_client, keep_links=True) == "PDF <https://x.test/doc.pdf>"
+
 
 class TestExtractAddress:
     def test_with_name(self):
