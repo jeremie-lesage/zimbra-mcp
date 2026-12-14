@@ -1,6 +1,6 @@
 [project]
 name = "zimbra-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Serveur MCP pour Zimbra - Gestion des emails, tags et calendrier"
 readme = "README.md"
 requires-python = ">=3.10"

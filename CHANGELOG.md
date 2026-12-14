@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [0.3.0] - 2026-12-14
+
+### Features
+
+- *(contacts)* Set and read how the address book files a contact (file_as)
+
+
 ## [0.2.0] - 2026-12-14
 
 ### Features
@@ -94,6 +101,7 @@
 - Add comprehensive tests for all client methods and tools
 - *(filters)* Cover rejected inputs and hypothetical headers
 
+[0.3.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/jeremie-lesage/zimbra-mcp/tree/0.1.0
