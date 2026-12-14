@@ -691,8 +691,8 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
 
     @mcp.tool()
     def create_draft(
-        to: list[str],
-        subject: str,
+        to: list[str] | None = None,
+        subject: str | None = None,
         body: str = "",
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
@@ -712,6 +712,12 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         the original message in the body). Use "attachment" to attach it as .eml
         instead, or "none" to explicitly exclude it.
 
+        When replying, to, cc and subject may be omitted: to is the original's
+        reply-to or sender (plus its other recipients for "a"), cc its cc for "a",
+        and subject the original's prefixed with "Re: " (or "Fwd: " when
+        forwarding) unless it already has one. A reply draft carries the
+        original's Message-ID so it joins the thread.
+
         For formatted mail, pass body_html (paragraphs, bold, lists, links, tables,
         inline styles). The message then carries both HTML and plain text; if body
         is empty, the plain text is generated from body_html. Replies quote the
@@ -719,13 +725,13 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         external resources in body_html are removed.
 
         Args:
-            to: List of primary recipients
-            subject: Email subject
+            to: List of primary recipients (optional when replying)
+            subject: Email subject (optional when replying or forwarding)
             body: Message body as plain text (optional when body_html is given)
             cc: List of CC recipients (optional)
             bcc: List of BCC recipients (optional)
             orig_msg_id: ID of the original message when replying or forwarding (optional)
-            reply_type: "r" for reply, "w" for forward. Required when orig_msg_id is set (optional)
+            reply_type: "r" for reply, "a" for reply to all, "w" for forward. Required when orig_msg_id is set (optional)
             include_original: How to include the original message: "inline" (default when replying/forwarding), "attachment", or "none" (optional)
             body_html: Message body as HTML (optional)
             draft_id: ID of an existing draft to replace with this content (optional)
@@ -733,14 +739,39 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         Returns:
             Information about the created draft
         """
+        if reply_type is not None and reply_type not in ("r", "a", "w"):
+            return {"success": False, "error": 'reply_type must be "r", "a" or "w"'}
+        zimbra_reply_type = "r" if reply_type == "a" else reply_type
+
+        in_reply_to = None
+        if orig_msg_id and reply_type:
+            orig = client.get_message(orig_msg_id).get("m", {})
+            if isinstance(orig, list):
+                orig = orig[0] if orig else {}
+            reply_to, reply_cc = _reply_recipients(orig.get("e", []), reply_type, client.config.user)
+            if to is None:
+                to = reply_to
+            if cc is None and reply_cc:
+                cc = reply_cc
+            if subject is None:
+                subject = _reply_subject(orig.get("su", ""), reply_type)
+            if reply_type != "w":
+                in_reply_to = orig.get("mid")
+
+        if not to:
+            return {"success": False, "error": "to is required unless replying to a message"}
+        if subject is None:
+            return {"success": False, "error": "subject is required unless replying or forwarding"}
+
         full_body, full_html, attach_msg_id, include_original = _compose(
-            client, body, body_html, orig_msg_id, reply_type, include_original,
+            client, body, body_html, orig_msg_id, zimbra_reply_type, include_original,
         )
 
         result = client.create_draft(
             to, subject, full_body, cc=cc, bcc=bcc,
-            orig_msg_id=orig_msg_id, reply_type=reply_type,
+            orig_msg_id=orig_msg_id, reply_type=zimbra_reply_type,
             attach_msg_id=attach_msg_id, body_html=full_html, draft_id=draft_id,
+            in_reply_to=in_reply_to,
         )
 
         msg = result.get("m", {})
@@ -761,6 +792,12 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             response["orig_msg_id"] = orig_msg_id
             response["reply_type"] = reply_type
             response["include_original"] = include_original
+            response["in_reply_to"] = in_reply_to
+        if orig_msg_id and ":" in orig_msg_id:
+            response["note"] = (
+                "The original is in another mailbox (shared folder): the draft is saved "
+                f"in the Drafts folder of {client.config.user}."
+            )
         return response
 
     @mcp.tool()
@@ -954,6 +991,47 @@ def _tag_names(msg: dict) -> list[str]:
     if not tags:
         return []
     return str(tags).split(",")
+
+
+_REPLY_PREFIX = re.compile(r"^\s*(re|aw|sv)\s*:", re.IGNORECASE)
+_FORWARD_PREFIX = re.compile(r"^\s*(fwd?|tr|wg)\s*:", re.IGNORECASE)
+
+
+def _reply_subject(subject: str, reply_type: str) -> str:
+    """Prefix the original subject with Re: or Fwd:, unless it already carries one."""
+    prefix, pattern = ("Fwd: ", _FORWARD_PREFIX) if reply_type == "w" else ("Re: ", _REPLY_PREFIX)
+    if pattern.match(subject):
+        return subject
+    return f"{prefix}{subject}"
+
+
+def _reply_recipients(
+    addresses: list[dict] | dict, reply_type: str, own_address: str,
+) -> tuple[list[str], list[str]]:
+    """Return the (to, cc) of a reply: reply-to or sender, plus the other recipients for "a"."""
+    if not isinstance(addresses, list):
+        addresses = [addresses]
+    if reply_type == "w":
+        return [], []
+
+    seen = {own_address.lower()}
+
+    def pick(*types: str) -> list[str]:
+        picked = []
+        for addr in addresses:
+            email = addr.get("a", "")
+            if addr.get("t") not in types or not email or email.lower() in seen:
+                continue
+            seen.add(email.lower())
+            name = addr.get("d", "")
+            picked.append(f"{name} <{email}>" if name else email)
+        return picked
+
+    to = pick("r") or pick("f") or pick("t")
+    if reply_type != "a":
+        return to, []
+    to += pick("t")
+    return to, pick("c")
 
 
 def _extract_address(addresses: list[dict], addr_type: str) -> str | None:

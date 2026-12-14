@@ -21,6 +21,8 @@ from zimbra_mcp.tools.emails import (
     _html_to_text,
     _local_iso,
     _prepare_body_with_original,
+    _reply_recipients,
+    _reply_subject,
     _safe_filename,
     _tag_names,
     register_email_tools,
@@ -42,6 +44,114 @@ class TestLocalIso:
 
     def test_invalid(self):
         assert _local_iso(None, None) is None
+
+
+ORIG_ADDRESSES = [
+    {"t": "f", "a": "alice@x.test", "d": "Alice"},
+    {"t": "t", "a": "test@example.com"},
+    {"t": "t", "a": "bob@x.test"},
+    {"t": "c", "a": "carol@x.test", "d": "Carol"},
+    {"t": "c", "a": "TEST@example.com"},
+]
+
+
+class TestReplySubject:
+    @pytest.mark.parametrize("subject, reply_type, expected", [
+        ("Hello", "r", "Re: Hello"),
+        ("RE: Hello", "r", "RE: Hello"),
+        ("re : Hello", "a", "re : Hello"),
+        ("Hello", "w", "Fwd: Hello"),
+        ("TR: Hello", "w", "TR: Hello"),
+        ("Re: Hello", "w", "Fwd: Re: Hello"),
+    ])
+    def test_prefix(self, subject, reply_type, expected):
+        assert _reply_subject(subject, reply_type) == expected
+
+
+class TestReplyRecipients:
+    def test_reply_goes_to_sender(self):
+        assert _reply_recipients(ORIG_ADDRESSES, "r", "test@example.com") == (["Alice <alice@x.test>"], [])
+
+    def test_reply_to_wins(self):
+        addresses = ORIG_ADDRESSES + [{"t": "r", "a": "list@x.test"}]
+        assert _reply_recipients(addresses, "r", "test@example.com")[0] == ["list@x.test"]
+
+    def test_reply_all_drops_own_address(self):
+        to, cc = _reply_recipients(ORIG_ADDRESSES, "a", "test@example.com")
+        assert to == ["Alice <alice@x.test>", "bob@x.test"]
+        assert cc == ["Carol <carol@x.test>"]
+
+    def test_reply_to_own_message_goes_to_its_recipients(self):
+        addresses = [{"t": "f", "a": "test@example.com"}, {"t": "t", "a": "bob@x.test"}]
+        assert _reply_recipients(addresses, "r", "test@example.com")[0] == ["bob@x.test"]
+
+    def test_forward_has_no_recipients(self):
+        assert _reply_recipients(ORIG_ADDRESSES, "w", "test@example.com") == ([], [])
+
+
+class TestCreateDraftReply:
+    ORIG = {"m": {
+        "id": "42", "su": "Budget", "mid": "<abc@x.test>", "e": ORIG_ADDRESSES, "d": "1700000000000",
+        "mp": [{"ct": "text/plain", "content": "Original"}],
+    }}
+
+    @pytest.fixture
+    def tools(self, connected_client):
+        connected_client.get_message = MagicMock(return_value=self.ORIG)
+        connected_client.create_draft = MagicMock(return_value={"m": {"id": "900"}})
+        return capture_tools(register_email_tools, connected_client), connected_client
+
+    def test_reply_fills_to_subject_and_thread(self, tools):
+        tools, client = tools
+
+        result = tools["create_draft"](body="OK", orig_msg_id="42", reply_type="r")
+        assert result["success"] is True
+        args, kwargs = client.create_draft.call_args
+        assert args[0] == ["Alice <alice@x.test>"]
+        assert args[1] == "Re: Budget"
+        assert kwargs["reply_type"] == "r"
+        assert kwargs["in_reply_to"] == "<abc@x.test>"
+
+    def test_reply_all_sends_r_with_cc(self, tools):
+        tools, client = tools
+
+        tools["create_draft"](body="OK", orig_msg_id="42", reply_type="a")
+        args, kwargs = client.create_draft.call_args
+        assert args[0] == ["Alice <alice@x.test>", "bob@x.test"]
+        assert kwargs["cc"] == ["Carol <carol@x.test>"]
+        assert kwargs["reply_type"] == "r"
+
+    def test_explicit_values_kept(self, tools):
+        tools, client = tools
+
+        tools["create_draft"](to=["z@x.test"], subject="Mine", body="OK", orig_msg_id="42", reply_type="r")
+        args, _ = client.create_draft.call_args
+        assert args[0] == ["z@x.test"]
+        assert args[1] == "Mine"
+
+    def test_forward_needs_to(self, tools):
+        tools, client = tools
+
+        result = tools["create_draft"](body="FYI", orig_msg_id="42", reply_type="w")
+        assert result["success"] is False
+        client.create_draft.assert_not_called()
+
+    def test_without_original_to_and_subject_required(self, tools):
+        tools, client = tools
+
+        assert tools["create_draft"](subject="S", body="x")["success"] is False
+        assert tools["create_draft"](to=["a@x.test"], body="x")["success"] is False
+
+    def test_invalid_reply_type(self, tools):
+        tools, _ = tools
+
+        assert tools["create_draft"](body="x", orig_msg_id="42", reply_type="z")["success"] is False
+
+    def test_shared_original_is_reported(self, tools):
+        tools, _ = tools
+
+        result = tools["create_draft"](body="OK", orig_msg_id="f00-uuid:42", reply_type="r")
+        assert "another mailbox" in result["note"]
 
 
 class TestCleanFragment:

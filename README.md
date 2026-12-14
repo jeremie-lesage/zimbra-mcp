@@ -88,7 +88,7 @@ re-authenticate automatically.
 | `mark_as_read` | Mark emails as read or unread |
 | `flag_emails` | Flag emails or remove their flag |
 | `delete_emails` | Delete emails (Trash by default; hard delete requires `ZIMBRA_ENABLE_HARD_DELETE=true`) |
-| `create_draft` | Create or update a draft (plain text or HTML), with optional reply/forward support |
+| `create_draft` | Create or update a draft (plain text or HTML), with optional reply (`r`), reply-all (`a`) or forward (`w`) support; a reply fills `to`, `cc` and `subject` from the original when omitted |
 | `send_email` | Send an email directly (opt-in, requires `ZIMBRA_ENABLE_SEND=true`) |
 
 `search_emails` and `get_email` return `date` (milliseconds since the epoch) and `date_local`, the same
@@ -117,12 +117,19 @@ is generated from the HTML.
 | Parameter | Description |
 |-----------|-------------|
 | `orig_msg_id` | ID of the original message |
-| `reply_type` | `"r"` for reply, `"w"` for forward |
+| `reply_type` | `"r"` for reply, `"w"` for forward; `create_draft` also takes `"a"` for reply to all |
 | `include_original` | `"inline"` to quote in body (default), `"attachment"` to attach as .eml, `"none"` to leave it out |
+
+When `create_draft` replies, `to`, `cc` and `subject` can be left out: `to` is the original's
+reply-to or sender (plus its other recipients for `"a"`, your own address removed), `cc` its cc for
+`"a"`, and `subject` the original's with `Re: ` (or `Fwd: ` for a forward) unless it already has one.
+The draft carries the original's Message-ID (`In-Reply-To`) so it joins the thread. When the original
+is in a shared mailbox, the draft is still saved in your own Drafts folder, and the result says so.
 
 Examples:
 - **Simple draft:** `create_draft(to=[...], subject="...", body="...")`
-- **Reply with quote:** `create_draft(to=[...], subject="Re: ...", body="...", orig_msg_id="123", reply_type="r", include_original="inline")`
+- **Reply with quote:** `create_draft(body="...", orig_msg_id="123", reply_type="r")`
+- **Reply to all:** `create_draft(body="...", orig_msg_id="123", reply_type="a")`
 - **Forward as attachment:** `create_draft(to=[...], subject="Fwd: ...", body="...", orig_msg_id="123", reply_type="w", include_original="attachment")`
 - **HTML reply:** `create_draft(to=[...], subject="Re: ...", body_html="<p>Thanks, <b>agreed</b>.</p>", orig_msg_id="123", reply_type="r")`
 - **Revise a draft:** `create_draft(to=[...], subject="Re: ...", body_html="<p>Revised</p>", draft_id="456")`

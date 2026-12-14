@@ -353,6 +353,7 @@ class ZimbraClient:
         attach_msg_id: str | None = None,
         body_html: str | None = None,
         draft_id: str | None = None,
+        in_reply_to: str | None = None,
     ) -> dict[str, Any]:
         """Create an email draft, or replace an existing one.
 
@@ -367,6 +368,7 @@ class ZimbraClient:
             attach_msg_id: Message ID to attach as .eml (RFC 822)
             body_html: HTML version of the body, sent alongside the plain text
             draft_id: Existing draft ID to update in place
+            in_reply_to: Message-ID of the message replied to (In-Reply-To header)
 
         Returns:
             Information about the created draft
@@ -393,6 +395,8 @@ class ZimbraClient:
             params["m"]["rt"] = reply_type
         if attach_msg_id:
             params["m"]["attach"] = {"m": {"id": attach_msg_id}}
+        if in_reply_to:
+            params["m"]["irt"] = in_reply_to
         return self.request("SaveDraftRequest", "urn:zimbraMail", params)
 
     def send_message(
