@@ -142,6 +142,11 @@ def _sanitize_html(html: str, allow_images: bool = False) -> str:
     )
 
 
+def _clean_fragment(fragment: str) -> str:
+    """Drop invisible padding from a search fragment and collapse its whitespace."""
+    return re.sub(r"\s+", " ", _INVISIBLE_CHARS.sub("", fragment)).strip()
+
+
 def _format_date(ms: Any) -> str:
     """Format a Zimbra millisecond timestamp the way the quoting header shows it."""
     from datetime import datetime, timezone
@@ -396,7 +401,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 "has_attachment": "a" in msg.get("f", ""),
                 "is_unread": "u" in msg.get("f", ""),
                 "is_flagged": "f" in msg.get("f", ""),
-                "fragment": msg.get("fr", ""),
+                "fragment": _clean_fragment(msg.get("fr", "")),
             }
             emails.append(email_info)
 

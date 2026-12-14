@@ -15,6 +15,7 @@ from zimbra_mcp.tools.emails import (
     _flatten_folders,
     _format_date,
     _guess_extension,
+    _clean_fragment,
     _html_to_text,
     _prepare_body_with_original,
     _safe_filename,
@@ -24,6 +25,14 @@ from zimbra_mcp.tools.emails import (
 
 
 # --- Helper function tests ---
+
+
+class TestCleanFragment:
+    def test_padding_removed(self):
+        assert _clean_fragment("Receipt ͏  ͏ ­ ‌  total") == "Receipt total"
+
+    def test_split_words_joined(self):
+        assert _clean_fragment("54‌​8 M‌​a‌​rket St") == "548 Market St"
 
 
 class TestTagNames:
