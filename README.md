@@ -166,6 +166,11 @@ Examples:
 | `update_contact` | Update specific fields of an existing contact; a new first or last name also resets the full name unless `full_name` is given; `folder_id` moves it to another address book |
 | `delete_contact` | Delete contacts (Trash by default; hard delete requires `ZIMBRA_ENABLE_HARD_DELETE=true`) |
 
+`create_contact` and `update_contact` take `file_as`, how the address book lists the contact (Zimbra
+"File as"): `first_last`, `last_first`, `company`, `first_last_company`, `last_first_company`,
+`company_first_last`, `company_last_first` or `custom:<text>`; `update_contact` also accepts
+`default` to remove it. `get_contact` returns the same value in `file_as`.
+
 ### Tags
 
 | Tool | Description |

@@ -8,6 +8,8 @@ from tests.conftest import capture_tools
 from zimbra_mcp.tools.contacts import (
     _ATTR_MAP,
     _build_contact_attrs,
+    _decode_file_as,
+    _encode_file_as,
     _parse_contact,
     register_contact_tools,
 )
@@ -223,6 +225,62 @@ class TestExtendedFields:
         contact = _parse_contact({"id": "1", "_attrs": {"workCity": "Dijon", "email3": "c@x.test"}})
         assert contact["work_city"] == "Dijon"
         assert contact["email3"] == "c@x.test"
+
+
+class TestFileAs:
+    @pytest.mark.parametrize("value, code", [
+        ("last_first", "1"),
+        ("first_last", "2"),
+        ("company_first_last", "7"),
+        ("custom:Dr Lee", "8:Dr Lee"),
+        ("default", ""),
+    ])
+    def test_round_trip(self, value, code):
+        assert _encode_file_as(value) == code
+        if code:
+            assert _decode_file_as(code) == value
+
+    @pytest.mark.parametrize("value", ["Last, First", "1", "custom:", "custom:  "])
+    def test_invalid(self, value):
+        assert _encode_file_as(value) is None
+
+    def test_unknown_code_kept(self):
+        assert _decode_file_as("9") == "9"
+
+    def test_parse_translates(self):
+        assert _parse_contact({"id": "1", "_attrs": {"fileAs": "1"}})["file_as"] == "last_first"
+
+    def test_update_sends_code(self, contact_tools):
+        tools, client = contact_tools
+        client.modify_contact = MagicMock(return_value={})
+        client.get_contact = MagicMock(return_value={"cn": {"id": "100", "_attrs": {}}})
+
+        tools["update_contact"]("100", file_as="first_last")
+        assert _sent_attrs(client) == {"fileAs": "2"}
+
+    def test_update_default_clears(self, contact_tools):
+        tools, client = contact_tools
+        client.modify_contact = MagicMock(return_value={})
+        client.get_contact = MagicMock(return_value={"cn": {"id": "100", "_attrs": {}}})
+
+        tools["update_contact"]("100", file_as="default")
+        assert _sent_attrs(client) == {"fileAs": ""}
+
+    def test_update_invalid_refused(self, contact_tools):
+        tools, client = contact_tools
+        client.modify_contact = MagicMock(return_value={})
+
+        result = tools["update_contact"]("100", file_as="Nom, Prenom")
+        assert result["success"] is False
+        client.modify_contact.assert_not_called()
+
+    def test_create_default_sends_nothing(self, contact_tools):
+        tools, client = contact_tools
+        client.create_contact = MagicMock(return_value={"cn": {"id": "200", "_attrs": {}}})
+
+        tools["create_contact"](first_name="Ann", file_as="default")
+        names = [a["n"] for a in client.create_contact.call_args.args[1]]
+        assert names == ["firstName"]
 
 
 class TestListAddressBooks:

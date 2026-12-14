@@ -50,6 +50,40 @@ def _build_contact_attrs(**kwargs: str | None) -> list[dict[str, str]]:
     return attrs
 
 
+_FILE_AS_CODES = {
+    "last_first": "1",
+    "first_last": "2",
+    "company": "3",
+    "last_first_company": "4",
+    "first_last_company": "5",
+    "company_last_first": "6",
+    "company_first_last": "7",
+}
+_FILE_AS_NAMES = {code: name for name, code in _FILE_AS_CODES.items()}
+_FILE_AS_CUSTOM = "custom:"
+
+
+def _encode_file_as(value: str) -> str | None:
+    """Translate a readable file_as value to Zimbra's fileAs code ("" resets it, None if invalid)."""
+    if value == "default":
+        return ""
+    if value.startswith(_FILE_AS_CUSTOM) and value[len(_FILE_AS_CUSTOM):].strip():
+        return f"8:{value[len(_FILE_AS_CUSTOM):]}"
+    return _FILE_AS_CODES.get(value)
+
+
+def _decode_file_as(code: str) -> str:
+    """Translate Zimbra's fileAs code to its readable file_as value."""
+    if code.startswith("8:"):
+        return f"{_FILE_AS_CUSTOM}{code[2:]}"
+    return _FILE_AS_NAMES.get(code, code)
+
+
+_FILE_AS_ERROR = (
+    "file_as must be one of " + ", ".join(_FILE_AS_CODES) + ', "custom:<text>" or "default"'
+)
+
+
 def _full_name(first_name: str | None, last_name: str | None) -> str:
     """Join first and last name the way Zimbra displays them."""
     return " ".join(part.strip() for part in (first_name, last_name) if part and part.strip())
@@ -76,7 +110,9 @@ def _parse_contact(cn: dict, folder_lookup: dict[str, str] | None = None) -> dic
     # pythonzimbra returns attributes as a flat dict in "_attrs"
     attrs = cn.get("_attrs", {})
     for zimbra_name, value in attrs.items():
-        if zimbra_name in _ATTR_MAP_REVERSE:
+        if zimbra_name == "fileAs":
+            contact["file_as"] = _decode_file_as(str(value))
+        elif zimbra_name in _ATTR_MAP_REVERSE:
             contact[_ATTR_MAP_REVERSE[zimbra_name]] = value
         else:
             contact[zimbra_name] = value
@@ -220,6 +256,7 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         home_state: str | None = None,
         home_country: str | None = None,
         home_url: str | None = None,
+        file_as: str | None = None,
     ) -> dict[str, Any]:
         """Create a new contact.
 
@@ -249,6 +286,9 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             home_state: Home state or region
             home_country: Home country
             home_url: Personal website
+            file_as: How the address book lists the contact: "first_last",
+                "last_first", "company", "first_last_company", "last_first_company",
+                "company_first_last", "company_last_first" or "custom:<text>"
 
         Returns:
             Information about the created contact
@@ -256,6 +296,12 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         attrs = _build_contact_attrs(**locals())
         if full_name is not None:
             attrs.append({"n": "fullName", "_content": full_name})
+        if file_as is not None:
+            code = _encode_file_as(file_as)
+            if code is None:
+                return {"success": False, "error": _FILE_AS_ERROR}
+            if code:
+                attrs.append({"n": "fileAs", "_content": code})
 
         if not attrs:
             return {
@@ -299,6 +345,7 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         home_state: str | None = None,
         home_country: str | None = None,
         home_url: str | None = None,
+        file_as: str | None = None,
     ) -> dict[str, Any]:
         """Update an existing contact.
 
@@ -334,11 +381,20 @@ def register_contact_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             home_state: Home state or region
             home_country: Home country
             home_url: Personal website
+            file_as: How the address book lists the contact: "first_last",
+                "last_first", "company", "first_last_company", "last_first_company",
+                "company_first_last", "company_last_first", "custom:<text>", or
+                "default" to remove the setting
 
         Returns:
             Updated contact information
         """
         attrs = _build_contact_attrs(**locals())
+        if file_as is not None:
+            code = _encode_file_as(file_as)
+            if code is None:
+                return {"success": False, "error": _FILE_AS_ERROR}
+            attrs.append({"n": "fileAs", "_content": code})
         if full_name is None and (first_name is not None or last_name is not None):
             current = _first_contact(client.get_contact(contact_id)).get("_attrs", {})
             full_name = _full_name(
