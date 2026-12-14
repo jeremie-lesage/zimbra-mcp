@@ -6,8 +6,10 @@ import html as html_lib
 import os
 import re
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import nh3
 from bs4 import BeautifulSoup
@@ -15,6 +17,8 @@ from mcp.server.fastmcp import FastMCP
 
 from zimbra_mcp.client import ZimbraClient
 from zimbra_mcp.config import ZimbraConfig
+from zimbra_mcp.errors import ZimbraMCPError
+from zimbra_mcp.tools.calendar import _zone
 from zimbra_mcp.tools.tags import ZIMBRA_COLORS
 
 
@@ -140,6 +144,15 @@ def _sanitize_html(html: str, allow_images: bool = False) -> str:
         url_schemes={"http", "https", "mailto"},
         filter_style_properties=_STYLE_PROPERTIES,
     )
+
+
+def _local_iso(ms: Any, zone: ZoneInfo | None) -> str | None:
+    """Format a Zimbra millisecond timestamp as ISO 8601 with the offset of the given zone."""
+    try:
+        moment = datetime.fromtimestamp(int(ms) / 1000, tz=timezone.utc)
+    except (ValueError, TypeError):
+        return None
+    return moment.astimezone(zone or timezone.utc).isoformat(timespec="seconds")
 
 
 def _clean_fragment(fragment: str) -> str:
@@ -323,6 +336,17 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         client: Zimbra client
         config: Optional config (used to gate send_email)
     """
+    _zone_cache: list[ZoneInfo | None] = []
+
+    def _account_zone() -> ZoneInfo | None:
+        if _zone_cache:
+            return _zone_cache[0]
+        try:
+            zone = _zone(client.get_timezone())
+        except ZimbraMCPError:
+            return None
+        _zone_cache.append(zone)
+        return zone
 
     @mcp.tool()
     def search_emails(
@@ -394,6 +418,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 "from": _extract_address(msg.get("e", []), "f"),
                 "to": _extract_addresses(msg.get("e", []), "t"),
                 "date": msg.get("d"),
+                "date_local": _local_iso(msg.get("d"), _account_zone()),
                 "size": msg.get("s"),
                 "folder": msg.get("l"),
                 "flags": msg.get("f", ""),
@@ -459,6 +484,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             "bcc": _extract_addresses(msg.get("e", []), "b"),
             "reply_to": _extract_address(msg.get("e", []), "r"),
             "date": msg.get("d"),
+            "date_local": _local_iso(msg.get("d"), _account_zone()),
             "size": msg.get("s"),
             "folder": msg.get("l"),
             "flags": msg.get("f", ""),

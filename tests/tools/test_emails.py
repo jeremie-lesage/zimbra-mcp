@@ -2,11 +2,13 @@
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from tests.conftest import capture_tools
 from zimbra_mcp.config import ZimbraConfig
+from zimbra_mcp.errors import ZimbraOperationError
 from zimbra_mcp.tools.emails import (
     _convert_iso_dates,
     _extract_address,
@@ -17,6 +19,7 @@ from zimbra_mcp.tools.emails import (
     _guess_extension,
     _clean_fragment,
     _html_to_text,
+    _local_iso,
     _prepare_body_with_original,
     _safe_filename,
     _tag_names,
@@ -27,12 +30,50 @@ from zimbra_mcp.tools.emails import (
 # --- Helper function tests ---
 
 
+class TestLocalIso:
+    def test_winter_offset(self):
+        assert _local_iso(1797024879000, ZoneInfo("Europe/Paris")) == "2026-12-11T22:34:39+01:00"
+
+    def test_summer_offset(self):
+        assert _local_iso("1783893600000", ZoneInfo("Europe/Paris")).endswith("+02:00")
+
+    def test_utc_without_zone(self):
+        assert _local_iso(1797024879000, None) == "2026-12-11T21:34:39+00:00"
+
+    def test_invalid(self):
+        assert _local_iso(None, None) is None
+
+
 class TestCleanFragment:
     def test_padding_removed(self):
         assert _clean_fragment("Receipt ͏  ͏ ­ ‌  total") == "Receipt total"
 
     def test_split_words_joined(self):
         assert _clean_fragment("54‌​8 M‌​a‌​rket St") == "548 Market St"
+
+
+class TestDateLocalField:
+    SEARCH = {"m": [{"id": "1", "d": 1797024879000, "e": [], "fr": "hi ͏ ͏"}]}
+
+    def test_search_uses_account_zone_once(self, connected_client):
+        connected_client.search_messages = MagicMock(return_value=self.SEARCH)
+        connected_client.get_timezone = MagicMock(return_value="Europe/Paris")
+        tools = capture_tools(register_email_tools, connected_client)
+
+        tools["search_emails"]("in:inbox")
+        result = tools["search_emails"]("in:inbox")
+        email = result["emails"][0]
+        assert email["date_local"] == "2026-12-11T22:34:39+01:00"
+        assert email["fragment"] == "hi"
+        connected_client.get_timezone.assert_called_once()
+
+    def test_falls_back_to_utc_on_error(self, connected_client):
+        connected_client.search_messages = MagicMock(return_value=self.SEARCH)
+        connected_client.get_timezone = MagicMock(side_effect=ZimbraOperationError("boom"))
+        tools = capture_tools(register_email_tools, connected_client)
+
+        result = tools["search_emails"]("in:inbox")
+        assert result["emails"][0]["date_local"] == "2026-12-11T21:34:39+00:00"
 
 
 class TestTagNames:

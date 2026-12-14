@@ -91,6 +91,10 @@ re-authenticate automatically.
 | `create_draft` | Create or update a draft (plain text or HTML), with optional reply/forward support |
 | `send_email` | Send an email directly (opt-in, requires `ZIMBRA_ENABLE_SEND=true`) |
 
+`search_emails` and `get_email` return `date` (milliseconds since the epoch) and `date_local`, the same
+moment in ISO 8601 with the offset of the account time zone (`zimbraPrefTimeZoneId`), e.g.
+`2026-12-10T21:34:39+01:00`.
+
 #### Formatted (HTML) mail
 
 `create_draft` and `send_email` accept `body_html` next to `body`. The message is then saved as
