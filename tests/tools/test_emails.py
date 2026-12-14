@@ -92,6 +92,20 @@ class TestHtmlToText:
         assert "line2" in result
         assert "\n" in result
 
+    def test_preheader_padding_removed(self):
+        padding = "͏  ͏  " * 20
+        hyphens = "­ " * 20
+        html = (
+            f'<div style="display:none">{padding}</div>'
+            f"<div>{hyphens}</div>"
+            f"<div> </div>"
+            "<p>Your receipt​ from﻿ Stripe⁠</p><p>Total: 10 EUR</p>"
+        )
+        assert _html_to_text(html) == "Your receipt from Stripe\nTotal: 10 EUR"
+
+    def test_emoji_joiner_kept(self):
+        assert _html_to_text("<p>\U0001f9d1‍\U0001f4bb Code</p>") == "\U0001f9d1‍\U0001f4bb Code"
+
     def test_links_dropped_by_default(self):
         result = _html_to_text('<p><a href="https://x.test/doc.pdf">Download the PDF</a></p>')
         assert result == "Download the PDF"

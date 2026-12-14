@@ -39,6 +39,9 @@ def _convert_iso_dates(query: str) -> str:
     return _ISO_DATE_PATTERN.sub(r"\1\3/\4/\2", query)
 
 
+_INVISIBLE_CHARS = re.compile("[͏­​‌⁠﻿]")
+
+
 def _html_to_text(html: str, keep_links: bool = False) -> str:
     """Convert HTML to readable plain text.
 
@@ -71,9 +74,10 @@ def _html_to_text(html: str, keep_links: bool = False) -> str:
 
     # Extract text
     text = soup.get_text(separator=" ")
+    text = _INVISIBLE_CHARS.sub("", text)
 
     # Clean up multiple spaces and empty lines
-    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"[^\S\n]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text)
     text = text.strip()
