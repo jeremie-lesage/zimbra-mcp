@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [0.1.1] - 2026-12-14
+
+### Documentation
+
+- Add the changelog and its git-cliff configuration
+
 ## [0.1.0] - 2026-12-14
 
 ### Features
@@ -72,5 +78,6 @@
 - Add comprehensive tests for all client methods and tools
 - *(filters)* Cover rejected inputs and hypothetical headers
 
+[0.1.1]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/jeremie-lesage/zimbra-mcp/tree/0.1.0
 
