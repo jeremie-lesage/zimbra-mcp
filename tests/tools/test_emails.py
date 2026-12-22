@@ -1419,6 +1419,39 @@ class TestSignatureTools:
         assert client.create_draft.call_args.args[2] == "Hello"
         assert "signature" not in result
 
+    @pytest.mark.parametrize(("append_signature", "signed"), [(None, False), (True, True)])
+    def test_server_default_skips_existing_draft(self, email_tools, append_signature, signed):
+        tools, client = email_tools
+        client.config.append_signature = True
+        _signature_client(client, {"zimbraPrefDefaultSignatureId": "s2"}, [TEXT_SIGNATURE])
+        client.create_draft = MagicMock(return_value={"m": {"id": "87"}})
+
+        result = tools["create_draft"](to=["b@test.com"], subject="Hi", body="Hello", draft_id="87",
+                                       append_signature=append_signature)
+
+        assert client.get_signatures.called is signed
+        assert ("Bob" in client.create_draft.call_args.args[2]) is signed
+        assert ("signature" in result) is signed
+
+    def test_send_existing_draft_skips_server_default(self, connected_client):
+        cfg = ZimbraConfig(url="https://z.test", user="u", password="p", enable_send=True)
+        tools = capture_tools(register_email_tools, connected_client, cfg)
+        connected_client.config.append_signature = True
+        connected_client.get_signatures = MagicMock()
+        connected_client.send_message = MagicMock(return_value={"m": {"id": "203"}})
+
+        result = tools["send_email"](to=["bob@test.com"], subject="Test", body="Hello", draft_id="87")
+
+        connected_client.get_signatures.assert_not_called()
+        assert connected_client.send_message.call_args.args[2] == "Hello"
+        assert "signature" not in result
+
+    def test_rejected_draft_does_not_fetch_signature(self, email_tools):
+        tools, client = email_tools
+        _signature_client(client, {}, [])
+        assert tools["create_draft"](body="Hello", append_signature=True)["success"] is False
+        client.get_default_identity.assert_not_called()
+
     def test_send_email_with_signature(self, connected_client):
         cfg = ZimbraConfig(url="https://z.test", user="u", password="p", enable_send=True)
         tools = capture_tools(register_email_tools, connected_client, cfg)

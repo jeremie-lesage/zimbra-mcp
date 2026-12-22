@@ -115,7 +115,8 @@ is generated from the HTML.
 
 Pass `append_signature=True` to `create_draft` or `send_email` to add the account signature the
 way the Zimbra web client does. Set `ZIMBRA_APPEND_SIGNATURE=true` to make that the default; a call
-can still pass `append_signature=False`.
+can still pass `append_signature=False`. The default does not apply with `draft_id`, as the draft may
+already be signed: pass `append_signature=True` if the new content has no signature.
 
 - **Which signature:** the default identity's default signature, or its reply/forward signature
   when `orig_msg_id` is set. An account with a single signature and no default uses it. When the
@@ -357,3 +358,5 @@ Many thanks to the people who contributed to this project:
   sanitising and draft updates ([#3](https://github.com/jeremie-lesage/zimbra-mcp/pull/3))
 - **Ilies** ([@Saywyz](https://github.com/Saywyz)): security hardening of attachments, deletion,
   authentication and configuration ([#4](https://github.com/jeremie-lesage/zimbra-mcp/pull/4))
+- **Benoît** ([@benoit-ctrl](https://github.com/benoit-ctrl)): account signature in drafts and sent
+  emails ([#5](https://github.com/jeremie-lesage/zimbra-mcp/pull/5))

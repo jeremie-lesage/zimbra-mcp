@@ -225,6 +225,13 @@ def _prepare_html_with_original(
 _NO_SIGNATURE_ID = "11111111-1111-1111-1111-111111111111"
 
 
+def _wants_signature(client: ZimbraClient, append_signature: bool | None, draft_id: str | None) -> bool:
+    """Tell whether to sign a message; the server default skips existing drafts, maybe already signed."""
+    if append_signature is not None:
+        return append_signature
+    return client.config.append_signature and not draft_id
+
+
 def _account_signature(client: ZimbraClient, reply: bool) -> dict[str, Any] | None:
     """Return the signature Zimbra would add to a new message or a reply/forward.
 
@@ -795,7 +802,8 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         default signature (or the reply/forward one when replying), above or below
         the quoted original depending on the account's signature style. An HTML
         signature turns a plain-text message into HTML. When append_signature is
-        omitted, the server default applies (ZIMBRA_APPEND_SIGNATURE).
+        omitted, the server default applies (ZIMBRA_APPEND_SIGNATURE), except with
+        draft_id: the existing draft may already be signed.
 
         Args:
             to: List of primary recipients (optional when replying)
@@ -808,7 +816,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             include_original: How to include the original message: "inline" (default when replying/forwarding), "attachment", or "none" (optional)
             body_html: Message body as HTML (optional)
             draft_id: ID of an existing draft to replace with this content (optional)
-            append_signature: Add the account signature (default: ZIMBRA_APPEND_SIGNATURE, false when unset)
+            append_signature: Add the account signature (default: ZIMBRA_APPEND_SIGNATURE, false when unset or with draft_id)
 
         Returns:
             Information about the created draft
@@ -837,8 +845,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         if subject is None:
             return {"success": False, "error": "subject is required unless replying or forwarding"}
 
-        if append_signature is None:
-            append_signature = client.config.append_signature
+        append_signature = _wants_signature(client, append_signature, draft_id)
         signature = _account_signature(client, bool(orig_msg_id)) if append_signature else None
         full_body, full_html, attach_msg_id, include_original = _compose(
             client, body, body_html, orig_msg_id, zimbra_reply_type, include_original, signature,
@@ -979,13 +986,12 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 include_original: How to include the original message: "inline" (default when replying/forwarding), "attachment", or "none" (optional)
                 draft_id: ID of an existing draft to send (optional)
                 body_html: Message body as HTML, sent alongside plain text (optional)
-                append_signature: Add the account signature (default: ZIMBRA_APPEND_SIGNATURE, false when unset)
+                append_signature: Add the account signature (default: ZIMBRA_APPEND_SIGNATURE, false when unset or with draft_id)
 
             Returns:
                 Information about the sent email
             """
-            if append_signature is None:
-                append_signature = client.config.append_signature
+            append_signature = _wants_signature(client, append_signature, draft_id)
             signature = _account_signature(client, bool(orig_msg_id)) if append_signature else None
             full_body, full_html, attach_msg_id, include_original = _compose(
                 client, body, body_html, orig_msg_id, reply_type, include_original, signature,
