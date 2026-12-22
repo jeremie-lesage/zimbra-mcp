@@ -305,7 +305,8 @@ zimbra-mcp/
 │           ├── tags.py        # Tag tools
 │           ├── filters.py     # Mail filter tools
 │           ├── contacts.py    # Contact tools
-│           └── calendar.py    # Calendar tools
+│           ├── calendar.py    # Calendar tools
+│           └── folder_tree.py # Folder tree helpers
 └── tests/
     ├── conftest.py            # Shared fixtures
     ├── test_config.py
