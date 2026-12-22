@@ -569,7 +569,7 @@ class ZimbraClient:
         appointments: list[dict[str, Any]] = []
         while True:
             params = {
-                "query": f"inid:{folder_id}",
+                "query": f'inid:"{folder_id}"',
                 "types": "appointment",
                 "calExpandInstStart": start_time,
                 "calExpandInstEnd": end_time,
@@ -608,6 +608,7 @@ class ZimbraClient:
         private: bool = False,
         send_invitations: bool = False,
         recur: dict[str, Any] | None = None,
+        folder_id: str | None = None,
     ) -> dict[str, Any]:
         """Create a calendar event.
 
@@ -622,6 +623,7 @@ class ZimbraClient:
             private: Private event (class PRI)
             send_invitations: Email the invitation to the attendees
             recur: Zimbra "recur" element making the event a series
+            folder_id: Calendar folder ID (default calendar if omitted)
 
         Returns:
             Information about the created event
@@ -664,6 +666,8 @@ class ZimbraClient:
             inv["comp"]["recur"] = recur
 
         params = {"m": {"inv": inv, "su": subject}}
+        if folder_id:
+            params["m"]["l"] = folder_id
         if description:
             params["m"]["mp"] = _body_part(description, None)
         if attendees and send_invitations:

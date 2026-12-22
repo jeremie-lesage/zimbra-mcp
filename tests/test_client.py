@@ -589,6 +589,7 @@ class TestSearchCalendar:
 
         connected_client.search_calendar(1000, 2000, folder_id="10")
         params = _get_request_params(connected_client)
+        assert params["query"] == 'inid:"10"'
         assert params["types"] == "appointment"
         assert params["calExpandInstStart"] == 1000
         assert params["calExpandInstEnd"] == 2000
@@ -633,6 +634,16 @@ class TestCreateAppointment:
         assert params["m"]["su"] == "Meeting"
         assert "class" not in params["m"]["inv"]["comp"]
         assert "recur" not in params["m"]["inv"]["comp"]
+        assert "l" not in params["m"]
+
+    def test_in_another_calendar(self, connected_client):
+        resp = _make_ok_response("CreateAppointmentResponse", {"calItemId": "707"})
+        _setup_response(connected_client, resp)
+
+        connected_client.create_appointment(
+            subject="Lunch", start_time=1705312200000, end_time=1705315800000, folder_id="abc:10",
+        )
+        assert _get_request_params(connected_client)["m"]["l"] == "abc:10"
 
     def test_recurring(self, connected_client):
         resp = _make_ok_response("CreateAppointmentResponse", {"calItemId": "706"})

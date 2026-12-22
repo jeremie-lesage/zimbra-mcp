@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from tests.conftest import capture_tools
+from zimbra_mcp.errors import ZimbraOperationError
 from zimbra_mcp.tools.calendar import (
     _extract_alarm,
     _is_true,
@@ -707,3 +708,157 @@ class TestGetFreeBusy:
         assert len(result["busy_slots"]) == 2  # 1 busy + 1 tentative
         assert len(result["free_slots"]) == 1
         assert result["email"] == "alice@test.com"
+
+
+def _calendar_tree():
+    return {"folder": [{
+        "id": "1",
+        "name": "USER_ROOT",
+        "folder": [
+            {"id": "10", "name": "Calendar", "view": "appointment", "n": 5},
+            {"id": "2", "name": "Inbox", "view": "message"},
+            {"id": "3", "name": "Trash", "folder": {"id": "90", "name": "Old", "view": "appointment"}},
+            {"id": "30", "name": "External", "view": "appointment", "url": "https://cal.test/private-token"},
+        ],
+        "link": [
+            {"id": "40", "name": "Bob", "view": "appointment", "owner": "bob@test.com",
+             "zid": "bbb", "rid": 10, "perm": "r"},
+            {"id": "50", "name": "Team", "owner": "team@test.com", "zid": "ttt", "rid": 1, "perm": "rwidxc",
+             "folder": [{"id": "ttt:10", "name": "Calendar", "view": "appointment"}]},
+        ],
+    }]}
+
+
+@pytest.fixture
+def multi_cal(cal_tools):
+    tools, client = cal_tools
+    client.get_folder = MagicMock(return_value=_calendar_tree())
+    return tools, client
+
+
+class TestListCalendars:
+    def test_all_kinds(self, multi_cal):
+        tools, client = multi_cal
+        result = tools["list_calendars"]()
+
+        client.get_folder.assert_called_once_with("/", traverse_mountpoints=True)
+        assert result == {"total": 4, "calendars": [
+            {"id": "10", "path": "Calendar", "total_count": 5, "writable": True},
+            {"id": "30", "path": "External", "total_count": 0, "writable": False, "subscribed": True},
+            {"id": "40", "path": "Bob", "total_count": 0, "writable": False,
+             "shared": True, "owner": "bob@test.com"},
+            {"id": "ttt:10", "path": "Team/Calendar", "total_count": 0, "writable": True,
+             "shared": True, "owner": "team@test.com"},
+        ]}
+
+    def test_subscription_url_is_not_exposed(self, multi_cal):
+        assert "private-token" not in str(multi_cal[0]["list_calendars"]())
+
+    def test_same_calendar_mounted_twice(self, multi_cal):
+        tools, client = multi_cal
+        tree = _calendar_tree()
+        tree["folder"][0]["link"].append(
+            {"id": "60", "name": "Again", "view": "appointment", "owner": "bob@test.com", "zid": "bbb", "rid": 10},
+        )
+        client.get_folder.return_value = tree
+        assert tools["list_calendars"]()["total"] == 4
+
+
+class TestEventsOfOtherCalendars:
+    def test_default_calendar_needs_no_folder_request(self, multi_cal):
+        tools, client = multi_cal
+        client.search_calendar = MagicMock(return_value={})
+        tools["get_calendar_events"](start_date="2024-01-15")
+        client.get_folder.assert_not_called()
+        assert client.search_calendar.call_args.kwargs == {}
+
+    @pytest.mark.parametrize("calendar_id", ["40", "bbb:10"])
+    def test_shared_calendar_organizer(self, multi_cal, calendar_id):
+        tools, client = multi_cal
+        client.search_calendar = MagicMock(return_value={"appt": [
+            {"id": "bbb:1", "isOrg": True, "inst": [{"s": 1}]},
+            {"id": "bbb:2", "isOrg": False, "or": {"a": "Test@example.com"}, "inst": [{"s": 2}]},
+        ]})
+
+        events = tools["get_calendar_events"](start_date="2024-01-15", calendar_id=calendar_id)["events"]
+
+        assert client.search_calendar.call_args.kwargs == {"folder_id": "40"}
+        assert [(e["organizer"], e["is_organizer"]) for e in events] == [
+            ("bob@test.com", False), ("Test@example.com", True),
+        ]
+        assert {(e["calendar"], e["calendar_id"]) for e in events} == {("Bob", "40")}
+
+    def test_all_merges_and_reports_unavailable(self, multi_cal):
+        tools, client = multi_cal
+        starts = {"10": 30, "30": 10, "ttt:10": 20}
+
+        def search(start, end, folder_id):
+            if folder_id == "40":
+                raise ZimbraOperationError("permission denied")
+            return {"appt": {"id": folder_id, "inst": {"s": starts[folder_id]}}}
+
+        client.search_calendar = MagicMock(side_effect=search)
+        result = tools["get_calendar_events"](start_date="2024-01-15", calendar_id="all")
+
+        assert [e["calendar"] for e in result["events"]] == ["External", "Team/Calendar", "Calendar"]
+        assert result["unavailable_calendars"] == [{"id": "40", "path": "Bob", "error": "permission denied"}]
+
+    def test_single_calendar_error_is_raised(self, multi_cal):
+        tools, client = multi_cal
+        client.search_calendar = MagicMock(side_effect=ZimbraOperationError("permission denied"))
+        with pytest.raises(ZimbraOperationError):
+            tools["get_calendar_events"](calendar_id="40")
+
+    def test_unknown_calendar(self, multi_cal):
+        tools, client = multi_cal
+        client.search_calendar = MagicMock()
+        assert tools["get_calendar_events"](calendar_id="999")["success"] is False
+        client.search_calendar.assert_not_called()
+
+    def test_details_of_shared_event(self, multi_cal):
+        tools, client = multi_cal
+        client.get_appointment = MagicMock(return_value={
+            "appt": [{"id": "bbb:1", "inv": [{"comp": [{"isOrg": True}]}]}],
+        })
+        event = tools["get_event_details"]("bbb:1")
+        assert event["organizer"] == {"email": "bob@test.com", "name": None}
+        assert event["is_organizer"] is False
+
+
+class TestCreateInOtherCalendar:
+    def _create(self, tools, calendar_id, **kwargs):
+        return tools["create_event"]("Lunch", "2030-01-15 12:00", "2030-01-15 13:00", calendar_id=calendar_id, **kwargs)
+
+    def test_shared_writable(self, multi_cal):
+        tools, client = multi_cal
+        client.create_appointment = MagicMock(return_value={"calItemId": "ttt:700"})
+        result = self._create(tools, "ttt:10")
+        assert client.create_appointment.call_args.kwargs["folder_id"] == "ttt:10"
+        assert (result["success"], result["calendar"], result["calendar_id"]) == (True, "Team/Calendar", "ttt:10")
+
+    @pytest.mark.parametrize(
+        ("calendar_id", "kwargs", "error"),
+        [
+            ("40", {}, "read-only"),
+            ("30", {}, "read-only"),
+            ("999", {}, "not found"),
+            ("ttt:10", {"attendees": ["a@test.com"]}, "Attendees"),
+        ],
+    )
+    def test_refused(self, multi_cal, calendar_id, kwargs, error):
+        tools, client = multi_cal
+        client.create_appointment = MagicMock()
+        result = self._create(tools, calendar_id, **kwargs)
+        assert result["success"] is False
+        assert error in result["error"]
+        client.create_appointment.assert_not_called()
+
+
+def test_shared_events_are_not_modified_or_deleted(multi_cal):
+    tools, client = multi_cal
+    client.modify_appointment = MagicMock()
+    client.trash_appointment = MagicMock()
+    assert tools["update_event"]("ttt:700", subject="x")["success"] is False
+    assert tools["delete_event"]("ttt:700")["success"] is False
+    client.modify_appointment.assert_not_called()
+    client.trash_appointment.assert_not_called()

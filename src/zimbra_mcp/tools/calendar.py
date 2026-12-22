@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from mcp.server.fastmcp import FastMCP
 
 from zimbra_mcp.client import ZimbraClient
+from zimbra_mcp.errors import ZimbraNotFoundError, ZimbraOperationError
+from zimbra_mcp.tools.folder_tree import _folder_target_id, _root_folders, _subfolders
 
 
 def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
@@ -18,10 +20,27 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
     """
 
     @mcp.tool()
+    def list_calendars() -> dict[str, Any]:
+        """List the calendars, shared ones and external subscriptions included.
+
+        Returns:
+            Calendars with their ID (usable as calendar_id in get_calendar_events and
+            create_event), path, event count and whether events can be created in them
+            (writable); shared ones carry "owner"
+        """
+        keys = ("id", "path", "total_count", "writable", "subscribed", "shared", "owner")
+        calendars = [
+            {key: calendar[key] for key in keys if key in calendar}
+            for calendar in _list_calendars(client)
+        ]
+        return {"calendars": calendars, "total": len(calendars)}
+
+    @mcp.tool()
     def get_calendar_events(
         start_date: str | None = None,
         end_date: str | None = None,
         days: int = 7,
+        calendar_id: str | None = None,
     ) -> dict[str, Any]:
         """Retrieve calendar events over a period.
 
@@ -29,9 +48,11 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             start_date: Start date in YYYY-MM-DD format (default: today)
             end_date: End date in YYYY-MM-DD format (optional)
             days: Number of days from start_date if end_date is not specified (default: 7)
+            calendar_id: Calendar ID (obtained via list_calendars), or "all" for every calendar,
+                shared ones included (default: your main calendar)
 
         Returns:
-            List of events with their details
+            List of events with their details, plus their calendar when calendar_id is given
         """
         if start_date:
             start_dt = datetime.strptime(start_date, "%Y-%m-%d")
@@ -47,39 +68,32 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         start_ms = int(start_dt.timestamp() * 1000)
         end_ms = int(end_dt.timestamp() * 1000)
 
-        result = client.search_calendar(start_ms, end_ms)
+        unavailable = []
+        if calendar_id is None:
+            events = _parse_events(client.search_calendar(start_ms, end_ms), client.config.user)
+        else:
+            calendars = _list_calendars(client)
+            if calendar_id != "all":
+                calendar = _find_calendar(calendars, calendar_id)
+                if calendar is None:
+                    return {"success": False, "error": f"Calendar not found: {calendar_id}"}
+                calendars = [calendar]
 
-        appointments = result.get("appt", [])
-        if not isinstance(appointments, list):
-            appointments = [appointments] if appointments else []
-
-        events = []
-        for appt in appointments:
-            instances = appt.get("inst", [])
-            if not isinstance(instances, list):
-                instances = [instances] if instances else []
-
-            for inst in instances:
-                event_info = {
-                    "id": appt.get("id"),
-                    "uid": appt.get("uid"),
-                    "name": appt.get("name", "(no title)"),
-                    "location": appt.get("loc", ""),
-                    "start": _ms_to_datetime(inst.get("s")),
-                    "start_ms": inst.get("s"),
-                    "duration_minutes": (inst.get("dur") or appt.get("dur") or 0) // 60000,
-                    "all_day": _is_true(appt.get("allDay")),
-                    "is_recurring": _is_true(appt.get("recur")),
-                    "organizer": _organizer(appt, client.config.user)["email"],
-                    "is_organizer": _is_true(appt.get("isOrg")),
-                    "status": appt.get("status"),
-                    "fragment": appt.get("fr", ""),
-                }
-                events.append(event_info)
+            events = []
+            for calendar in calendars:
+                try:
+                    result = client.search_calendar(start_ms, end_ms, folder_id=calendar["id"])
+                except (ZimbraNotFoundError, ZimbraOperationError) as exc:
+                    if calendar_id != "all":
+                        raise
+                    unavailable.append({"id": calendar["id"], "path": calendar["path"], "error": str(exc)})
+                    continue
+                for event in _parse_events(result, client.config.user, calendar.get("owner")):
+                    events.append({**event, "calendar": calendar["path"], "calendar_id": calendar["id"]})
 
         events.sort(key=lambda e: e.get("start_ms", 0))
 
-        return {
+        response = {
             "events": events,
             "period": {
                 "start": start_dt.strftime("%Y-%m-%d"),
@@ -87,6 +101,9 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             },
             "count": len(events),
         }
+        if unavailable:
+            response["unavailable_calendars"] = unavailable
+        return response
 
     @mcp.tool()
     def get_event_details(event_id: str) -> dict[str, Any]:
@@ -132,6 +149,7 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         if isinstance(end_info, list):
             end_info = end_info[0] if end_info else {}
 
+        owner = _event_owner(client, event_id)
         return {
             "id": appt.get("id"),
             "uid": comp.get("uid"),
@@ -144,8 +162,8 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             "all_day": _is_true(comp.get("allDay")),
             "status": comp.get("status"),
             "class": comp.get("class", "PUB"),
-            "organizer": _organizer(comp, client.config.user),
-            "is_organizer": _is_true(comp.get("isOrg")),
+            "organizer": _organizer(comp, client.config.user if owner is None else owner),
+            "is_organizer": _is_organizer(comp, client.config.user, owner),
             "attendees": attendees,
             "recurrence": comp.get("recur"),
             "alarm": _extract_alarm(comp.get("alarm", [])),
@@ -163,6 +181,7 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         private: bool = False,
         send_invitations: bool = False,
         recurrence: str | None = None,
+        calendar_id: str | None = None,
     ) -> dict[str, Any]:
         """Create a calendar event, optionally recurring.
 
@@ -179,6 +198,8 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             recurrence: iCalendar RRULE making the event a series starting at start_datetime, e.g.
                 "FREQ=WEEKLY;BYDAY=MO,TH", "FREQ=MONTHLY;BYDAY=1WE" (first Wednesday of each month),
                 "FREQ=MONTHLY;BYDAY=-1FR;COUNT=6", "FREQ=YEARLY;UNTIL=20301231" (optional)
+            calendar_id: ID of a writable calendar (obtained via list_calendars); attendees are
+                not supported in a calendar shared by someone else (default: your main calendar)
 
         Returns:
             Information about the created event
@@ -195,6 +216,16 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
                 recur = _parse_rrule(recurrence)
             except ValueError as exc:
                 return {"success": False, "error": f"Invalid recurrence: {exc}"}
+
+        calendar = None
+        if calendar_id:
+            calendar = _find_calendar(_list_calendars(client), calendar_id)
+            if calendar is None:
+                return {"success": False, "error": f"Calendar not found: {calendar_id}"}
+            if not calendar["writable"]:
+                return {"success": False, "error": f"Calendar is read-only: {calendar['path']}"}
+            if attendees and calendar.get("shared"):
+                return {"success": False, "error": "Attendees are not supported in a shared calendar"}
 
         start_dt = _parse_input_datetime(start_datetime, all_day)
         end_dt = _parse_input_datetime(end_datetime, all_day)
@@ -213,6 +244,7 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             private=private,
             send_invitations=send_invitations,
             recur=recur,
+            folder_id=calendar["target_id"] if calendar else None,
         )
 
         invitations_sent = bool(attendees) and send_invitations
@@ -228,6 +260,9 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
             "all_day": all_day,
             "private": private,
         }
+        if calendar:
+            response["calendar"] = calendar["path"]
+            response["calendar_id"] = calendar["id"]
         if recur:
             response["recurrence"] = recurrence
         if attendees:
@@ -266,6 +301,8 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         changes = (subject, start_datetime, end_datetime, location, description, private)
         if all(value is None for value in changes):
             return {"success": False, "error": "Nothing to update"}
+        if _is_shared_event(event_id):
+            return {"success": False, "error": _SHARED_EVENT_ERROR}
 
         appt = _first(client.get_appointment(event_id).get("appt"))
         inv = _series_invite(appt)
@@ -331,6 +368,9 @@ def register_calendar_tools(mcp: FastMCP, client: ZimbraClient) -> None:
         Returns:
             Operation result
         """
+        if _is_shared_event(event_id):
+            return {"success": False, "error": _SHARED_EVENT_ERROR}
+
         client.trash_appointment(event_id)
         return {"success": True, "event_id": event_id, "moved_to": "Trash"}
 
@@ -426,6 +466,119 @@ _WRITABLE_COMP_KEYS = (
 )
 
 
+_SHARED_EVENT_ERROR = "Events of a shared calendar cannot be modified or deleted"
+
+
+def _list_calendars(client: ZimbraClient) -> list[dict[str, Any]]:
+    """Return every calendar of the account, except those in the Trash."""
+    calendars: list[dict[str, Any]] = []
+    for root in _root_folders(client.get_folder("/", traverse_mountpoints=True)):
+        for child in _subfolders(root):
+            _collect_calendars(child, calendars)
+    return calendars
+
+
+def _collect_calendars(
+    folder: dict[str, Any],
+    calendars: list[dict[str, Any]],
+    parent_path: str = "",
+    owner: str | None = None,
+    perm: str = "",
+) -> None:
+    """Append the calendars of a folder tree, shared ones included."""
+    folder_id = str(folder.get("id"))
+    if folder_id.rpartition(":")[2] == "3":
+        return
+
+    name = folder.get("name", "")
+    path = f"{parent_path}/{name}" if parent_path else name
+    if "owner" in folder or "zid" in folder:
+        owner = folder.get("owner") or owner or ""
+    perm = folder.get("perm", perm)
+
+    if folder.get("view") == "appointment":
+        subscribed = bool(folder.get("url"))
+        calendar = {
+            "id": folder_id,
+            "target_id": _folder_target_id(folder),
+            "path": path,
+            "total_count": folder.get("n", 0),
+            "writable": not subscribed and (owner is None or "i" in perm),
+        }
+        if subscribed:
+            calendar["subscribed"] = True
+        if owner is not None:
+            calendar["shared"] = True
+            calendar["owner"] = owner
+        if calendar["target_id"] not in {known["target_id"] for known in calendars}:
+            calendars.append(calendar)
+
+    for child in _subfolders(folder):
+        _collect_calendars(child, calendars, path, owner, perm)
+
+
+def _find_calendar(calendars: list[dict[str, Any]], calendar_id: str) -> dict[str, Any] | None:
+    """Find a calendar by its ID, or by its ID in the mailbox of its owner."""
+    for calendar in calendars:
+        if calendar_id in (calendar["id"], calendar["target_id"]):
+            return calendar
+    return None
+
+
+def _is_shared_event(event_id: str) -> bool:
+    """Tell whether an event ID ("<owner zimbraId>:<id>") belongs to another mailbox."""
+    return ":" in event_id
+
+
+def _event_owner(client: ZimbraClient, event_id: str) -> str | None:
+    """Return the owner of the mailbox holding a shared event, None for the account's own events."""
+    if not _is_shared_event(event_id):
+        return None
+    mailbox = event_id.partition(":")[0]
+    for calendar in _list_calendars(client):
+        if calendar["target_id"].startswith(f"{mailbox}:"):
+            return calendar.get("owner", "")
+    return ""
+
+
+def _parse_events(result: dict[str, Any], user: str, owner: str | None = None) -> list[dict[str, Any]]:
+    """Return one event per instance of the appointments found in a calendar."""
+    appointments = result.get("appt", [])
+    if not isinstance(appointments, list):
+        appointments = [appointments] if appointments else []
+
+    events = []
+    for appt in appointments:
+        instances = appt.get("inst", [])
+        if not isinstance(instances, list):
+            instances = [instances] if instances else []
+
+        for inst in instances:
+            events.append({
+                "id": appt.get("id"),
+                "uid": appt.get("uid"),
+                "name": appt.get("name", "(no title)"),
+                "location": appt.get("loc", ""),
+                "start": _ms_to_datetime(inst.get("s")),
+                "start_ms": inst.get("s"),
+                "duration_minutes": (inst.get("dur") or appt.get("dur") or 0) // 60000,
+                "all_day": _is_true(appt.get("allDay")),
+                "is_recurring": _is_true(appt.get("recur")),
+                "organizer": _organizer(appt, user if owner is None else owner)["email"],
+                "is_organizer": _is_organizer(appt, user, owner),
+                "status": appt.get("status"),
+                "fragment": appt.get("fr", ""),
+            })
+    return events
+
+
+def _is_organizer(element: dict[str, Any], user: str, owner: str | None) -> bool:
+    """Tell whether the account organizes an event, "isOrg" being relative to the calendar's owner."""
+    if owner is None:
+        return _is_true(element.get("isOrg"))
+    return (_organizer(element, owner)["email"] or "").lower() == user.lower()
+
+
 def _first(value: Any) -> dict[str, Any]:
     """Return a Zimbra element given alone or as the first item of a list."""
     if isinstance(value, list):
@@ -439,7 +592,7 @@ def _organizer(element: dict[str, Any], user: str) -> dict[str, str | None]:
     if organizer.get("a"):
         return {"email": organizer["a"], "name": organizer.get("d")}
     if _is_true(element.get("isOrg")):
-        return {"email": user, "name": None}
+        return {"email": user or None, "name": None}
     return {"email": None, "name": None}
 
 

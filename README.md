@@ -217,12 +217,15 @@ Zimbra has no dry run for filters, so `find_matching_filters` evaluates them its
 
 | Tool | Description |
 |------|-------------|
-| `get_calendar_events` | Events over a period, with their organizer and whether you organize them (`is_organizer`) |
+| `list_calendars` | Calendars, shared ones and external subscriptions included, with their owner and whether you can create events in them |
+| `get_calendar_events` | Events over a period in the main calendar, a given one (`calendar_id`) or all of them (`calendar_id="all"`), with their organizer and whether you organize them (`is_organizer`) |
 | `get_event_details` | Full details of an event, including `is_organizer` |
-| `create_event` | Create an event, optionally private or recurring (iCalendar RRULE such as `FREQ=MONTHLY;BYDAY=1WE`), with attendees invited by email if requested |
+| `create_event` | Create an event, optionally private or recurring (iCalendar RRULE such as `FREQ=MONTHLY;BYDAY=1WE`), with attendees invited by email if requested, in the main calendar or a given one (`calendar_id`) |
 | `update_event` | Change the title, time, location, description or privacy of an event you organize |
 | `delete_event` | Move an event to the Trash |
 | `get_free_busy` | User availability |
+
+Events of a calendar shared by someone else can be read, and created without attendees if the share allows it, but not modified or deleted.
 
 `update_event` only changes the fields it is given and keeps the rest of the event (recurrence, reminder, attendees). A recurring event is modified as a whole series, and attendees are not notified of the change.
 

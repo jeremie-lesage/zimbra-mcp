@@ -20,6 +20,7 @@ from zimbra_mcp.client import ZimbraClient
 from zimbra_mcp.config import ZimbraConfig
 from zimbra_mcp.errors import ZimbraMCPError
 from zimbra_mcp.tools.calendar import _zone
+from zimbra_mcp.tools.folder_tree import _folder_target_id, _root_folders, _subfolders
 from zimbra_mcp.tools.tags import ZIMBRA_COLORS
 
 
@@ -1104,23 +1105,6 @@ def _extract_parts(
             _extract_parts(part["mp"], body_parts, attachments)
 
 
-def _subfolders(folder: dict) -> list[dict]:
-    """Return the child folders and mountpoints (shared folders) of a folder."""
-    children = []
-    for key in ("folder", "link"):
-        items = folder.get(key, [])
-        if not isinstance(items, list):
-            items = [items]
-        children.extend(items)
-    return children
-
-
-def _root_folders(result: dict) -> list[dict]:
-    """Return the top-level folders of a GetFolderResponse."""
-    folder_data = result.get("folder", {})
-    return folder_data if isinstance(folder_data, list) else [folder_data]
-
-
 def _flatten_folders(
     folder: dict,
     result: list[dict],
@@ -1211,13 +1195,6 @@ def _folder_ids(folder: dict) -> set[str]:
     if folder.get("zid") and folder.get("rid"):
         ids.add(_folder_target_id(folder))
     return ids
-
-
-def _folder_target_id(folder: dict) -> str:
-    """Return the ID to act on a folder, in the owner's mailbox for a mountpoint."""
-    if folder.get("zid") and folder.get("rid"):
-        return f"{folder['zid']}:{folder['rid']}"
-    return str(folder.get("id"))
 
 
 def _walk_folders(folder: dict, path: str = "", shared_owner: str | None = None):
