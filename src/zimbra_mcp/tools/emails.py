@@ -178,7 +178,7 @@ def _prepare_html_with_original(
     reply_type: str | None,
 ) -> str:
     """Append the original message to an HTML body, keeping the original's formatting."""
-    orig_msg = client.get_message(orig_msg_id).get("m", {})
+    orig_msg = client.get_message(orig_msg_id, external_images=True).get("m", {})
     if isinstance(orig_msg, list):
         orig_msg = orig_msg[0] if orig_msg else {}
 

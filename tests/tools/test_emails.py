@@ -1187,6 +1187,20 @@ class TestCreateDraftHtml:
         plain = client.create_draft.call_args.args[2]
         assert "> Original plain" in plain
 
+    @pytest.mark.parametrize("reply_type", ["r", "w"])
+    def test_quoted_original_keeps_external_images(self, email_tools, reply_type):
+        tools, client = email_tools
+
+        def get_message(msg_id, raw=False, external_images=False):
+            attr = "src" if external_images else "dfsrc"
+            return {"m": {"mp": {"ct": "text/html", "content": f'<p>Hi</p><img {attr}="https://x.test/a.png">'}}}
+
+        client.get_message = MagicMock(side_effect=get_message)
+        client.create_draft = MagicMock(return_value={"m": {"id": "78"}})
+        tools["create_draft"](to=["b@test.com"], subject="Hi", body_html="<p>Thanks</p>",
+                              orig_msg_id="9", reply_type=reply_type)
+        assert 'src="https://x.test/a.png"' in client.create_draft.call_args.kwargs["body_html"]
+
     def test_html_forward_has_no_blockquote(self, email_tools):
         tools, client = email_tools
         client.get_message = MagicMock(return_value=HTML_ORIGINAL)

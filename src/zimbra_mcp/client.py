@@ -220,12 +220,13 @@ class ZimbraClient:
         }
         return self.request("SearchRequest", "urn:zimbraMail", params)
 
-    def get_message(self, msg_id: str, raw: bool = False) -> dict[str, Any]:
+    def get_message(self, msg_id: str, raw: bool = False, external_images: bool = False) -> dict[str, Any]:
         """Retrieve a message by its ID.
 
         Args:
             msg_id: Message ID
             raw: If True, retrieve the raw message (MIME)
+            external_images: Keep the src of external images, renamed to dfsrc by default
 
         Returns:
             Message details
@@ -233,6 +234,8 @@ class ZimbraClient:
         params = {
             "m": {"id": msg_id, "html": 1, "raw": 1 if raw else 0},
         }
+        if external_images:
+            params["m"]["neuter"] = 0
         return self.request("GetMsgRequest", "urn:zimbraMail", params)
 
     def get_folder(self, folder_path: str = "/", traverse_mountpoints: bool = False) -> dict[str, Any]:

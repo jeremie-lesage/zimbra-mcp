@@ -243,6 +243,13 @@ class TestGetMessage:
         params = _get_request_params(connected_client)
         assert params["m"]["id"] == "42"
         assert params["m"]["raw"] == 1
+        assert "neuter" not in params["m"]
+
+    def test_external_images(self, connected_client):
+        _setup_response(connected_client, _make_ok_response("GetMsgResponse", {"m": {}}))
+
+        connected_client.get_message("42", external_images=True)
+        assert _get_request_params(connected_client)["m"]["neuter"] == 0
 
 
 class TestGetFolder:
