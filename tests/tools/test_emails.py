@@ -1531,25 +1531,3 @@ class TestSignatureByName:
         assert result["success"] is False
         client.create_draft.assert_not_called()
         client.send_message.assert_not_called()
-
-
-class TestListSignatures:
-    def test_names_format_and_defaults(self, email_tools):
-        tools, client = email_tools
-        identity = {"zimbraPrefDefaultSignatureId": "s1", "zimbraPrefForwardReplySignatureId": "s2"}
-        _signature_client(client, identity, [HTML_SIGNATURE, TEXT_SIGNATURE])
-        assert tools["list_signatures"]() == {"total": 2, "signatures": [
-            {"name": "Work", "format": "html", "default": True, "reply_default": False},
-            {"name": "Short", "format": "text", "default": False, "reply_default": True},
-        ]}
-
-    def test_reply_default_falls_back_to_default(self, email_tools):
-        tools, client = email_tools
-        _signature_client(client, {"zimbraPrefDefaultSignatureId": "s1"}, [HTML_SIGNATURE, TEXT_SIGNATURE])
-        signatures = tools["list_signatures"]()["signatures"]
-        assert [s["reply_default"] for s in signatures] == [True, False]
-
-    def test_no_signature(self, email_tools):
-        tools, client = email_tools
-        _signature_client(client, {}, [])
-        assert tools["list_signatures"]() == {"signatures": [], "total": 0}

@@ -41,6 +41,7 @@ ZIMBRA_ENABLE_SEND=false
 | `ZIMBRA_ENABLE_SEND` | Enable `send_email` tool (`true`/`1`/`yes`) | `false` |
 | `ZIMBRA_ENABLE_HARD_DELETE` | Allow permanent deletion of emails/contacts (`hard_delete=True`) | `false` |
 | `ZIMBRA_ENABLE_FILTERS` | Enable the filter write tools (`add_filter`, `move_filter`, `update_filter`, `delete_filter`, `add_filter_condition`, `remove_filter_condition`) | `false` |
+| `ZIMBRA_ENABLE_SIGNATURES` | Enable the signature write tools (`create_signature`, `update_signature`, `delete_signature`) | `false` |
 | `ZIMBRA_APPEND_SIGNATURE` | Add the account signature to drafts and sent mail when the call does not set `append_signature` | `false` |
 | `ZIMBRA_DOWNLOAD_DIR` | When set, the only directory `download_attachment` may write into | (unset) |
 | `ZIMBRA_MAX_ATTACHMENT_MB` | Maximum attachment size downloaded | `50` |
@@ -90,7 +91,6 @@ re-authenticate automatically.
 | `flag_emails` | Flag emails or remove their flag |
 | `delete_emails` | Delete emails (Trash by default; hard delete requires `ZIMBRA_ENABLE_HARD_DELETE=true`) |
 | `create_draft` | Create or update a draft (plain text or HTML), with optional reply (`r`), reply-all (`a`) or forward (`w`) support; a reply fills `to`, `cc` and `subject` from the original when omitted |
-| `list_signatures` | List the account signatures: name, format and which ones are the defaults |
 | `send_email` | Send an email directly (opt-in, requires `ZIMBRA_ENABLE_SEND=true`) |
 
 `search_emails` and `get_email` return `date` (milliseconds since the epoch) and `date_local`, the same
@@ -239,6 +239,18 @@ Zimbra only accepts the whole filter list on write: each write tool reads the li
 
 Zimbra has no dry run for filters, so `find_matching_filters` evaluates them itself from the email headers. Conditions on the body, size, date or address book cannot be evaluated: the filter is then reported as `unknown`, never as not matching.
 
+### Signatures
+
+| Tool | Description |
+|------|-------------|
+| `list_signatures` | List the account signatures: name, format and which ones are the defaults, with their content if `include_content=True` |
+| `create_signature` | Create a signature, in plain text or HTML (opt-in, requires `ZIMBRA_ENABLE_SIGNATURES=true`) |
+| `update_signature` | Rename a signature or replace its whole content; returns it before and after (opt-in) |
+| `delete_signature` | Permanently delete a signature and return its content; a default one is refused (opt-in) |
+
+HTML is reduced to the same formatting subset as `body_html`, except that `http(s)` images are kept. The
+default signatures are chosen in the Zimbra preferences.
+
 ### Calendar
 
 | Tool | Description |
@@ -264,6 +276,7 @@ The content of emails is controlled by their senders. A malicious email can cont
 - **No sending by default**: `send_email` only exists when `ZIMBRA_ENABLE_SEND=true`, and `create_event` only emails invitations when it is set. Drafts are always safe to create.
 - **No irreversible deletion by default**: `hard_delete=True` is refused unless `ZIMBRA_ENABLE_HARD_DELETE=true`; emails and contacts go to the Trash.
 - **No filter changes by default**: a filter acts on every future email, so the filter write tools only exist when `ZIMBRA_ENABLE_FILTERS=true`. They never discard, redirect or reply: "delete" means moving to the Trash.
+- **No signature changes by default**: a signature goes out with future emails, so the signature write tools only exist when `ZIMBRA_ENABLE_SIGNATURES=true`. They return the previous content, as Zimbra has no Trash for signatures.
 - **File writes**: `download_attachment` strips any path from the file name (`../../.bashrc` becomes `bashrc`), never overwrites an existing file and caps the size (`ZIMBRA_MAX_ATTACHMENT_MB`). Set `ZIMBRA_DOWNLOAD_DIR` to confine writes to a single directory.
 - **Credentials**: HTTPS is required unless explicitly overridden; the auth token is sent as a cookie (never in a URL that could end up in proxy logs), redirects are refused so it cannot be forwarded to another host; the password is never included in `repr()`.
 - **Timeouts** on every request, so a hung server cannot block the MCP client forever.
@@ -330,6 +343,7 @@ zimbra-mcp/
 │           ├── emails.py      # Email tools
 │           ├── tags.py        # Tag tools
 │           ├── filters.py     # Mail filter tools
+│           ├── signatures.py  # Signature tools
 │           ├── contacts.py    # Contact tools
 │           ├── calendar.py    # Calendar tools
 │           └── folder_tree.py # Folder tree helpers
@@ -343,6 +357,7 @@ zimbra-mcp/
         ├── test_emails.py
         ├── test_tags.py
         ├── test_filters.py
+        ├── test_signatures.py
         ├── test_contacts.py
         └── test_calendar.py
 ```

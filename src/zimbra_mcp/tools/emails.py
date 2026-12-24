@@ -258,12 +258,21 @@ def _named_signature(client: ZimbraClient, name: str) -> dict[str, Any]:
     Raises:
         ValueError: no signature has this name
     """
-    signatures = client.get_signatures()
+    signature = _find_signature(client.get_signatures(), name)
+    return _placed_signature(signature, client.get_default_identity())
+
+
+def _find_signature(signatures: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    """Return the signature with this exact name.
+
+    Raises:
+        ValueError: no signature has this name
+    """
     signature = next((s for s in signatures if s["name"] == name), None)
     if signature is None:
         names = ", ".join(f'"{s["name"]}"' for s in signatures) or "none"
         raise ValueError(f'Signature not found: "{name}". Available signatures: {names}')
-    return _placed_signature(signature, client.get_default_identity())
+    return signature
 
 
 def _account_signature(client: ZimbraClient, reply: bool) -> dict[str, Any] | None:
@@ -938,32 +947,6 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         if signed:
             response["signature"] = signature["name"] if signature else None
         return response
-
-    @mcp.tool()
-    def list_signatures() -> dict[str, Any]:
-        """List the account signatures.
-
-        Returns:
-            Signatures with their name (usable as signature_name in create_draft), format
-            ("html" or "text") and whether append_signature=True picks them for a new
-            message (default) or a reply/forward (reply_default)
-        """
-        signatures = client.get_signatures()
-        identity = client.get_default_identity()
-        default = _default_signature(identity, signatures, reply=False)
-        reply_default = _default_signature(identity, signatures, reply=True)
-        return {
-            "signatures": [
-                {
-                    "name": signature["name"],
-                    "format": "html" if signature["html"] else "text",
-                    "default": signature is default,
-                    "reply_default": signature is reply_default,
-                }
-                for signature in signatures
-            ],
-            "total": len(signatures),
-        }
 
     @mcp.tool()
     def download_attachment(

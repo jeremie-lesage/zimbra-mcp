@@ -26,6 +26,14 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 _attachment_opener = urllib.request.build_opener(_NoRedirectHandler)
 
 
+def _signature_content(html: str | None, text: str | None) -> list[dict[str, str]]:
+    """Build the content of a signature, a missing part being empty."""
+    return [
+        {"type": "text/html", "_content": html or ""},
+        {"type": "text/plain", "_content": text or ""},
+    ]
+
+
 def _body_part(body: str, body_html: str | None) -> dict[str, Any]:
     """Build the message body: plain text alone, or plain text plus HTML as alternatives."""
     if not body_html:
@@ -486,6 +494,41 @@ class ZimbraClient:
                 "text": parts.get("text/plain") or None,
             })
         return parsed
+
+    def create_signature(self, name: str, html: str | None = None, text: str | None = None) -> dict[str, Any]:
+        """Create a signature with an HTML or a plain-text content."""
+        content = [part for part in _signature_content(html, text) if part["_content"]]
+        params = {"signature": {"name": name, "content": content}}
+        return self.request("CreateSignatureRequest", "urn:zimbraAccount", params)
+
+    def modify_signature(
+        self,
+        signature_id: str,
+        name: str | None = None,
+        html: str | None = None,
+        text: str | None = None,
+    ) -> dict[str, Any]:
+        """Rename a signature or replace its content.
+
+        Args:
+            signature_id: Signature ID
+            name: New name (unchanged if omitted)
+            html: New HTML content; the plain-text one is removed unless text is given
+            text: New plain-text content; the HTML one is removed unless html is given
+
+        Returns:
+            Zimbra response
+        """
+        signature: dict[str, Any] = {"id": signature_id}
+        if name is not None:
+            signature["name"] = name
+        if html is not None or text is not None:
+            signature["content"] = _signature_content(html, text)
+        return self.request("ModifySignatureRequest", "urn:zimbraAccount", {"signature": signature})
+
+    def delete_signature(self, signature_id: str) -> dict[str, Any]:
+        """Permanently delete a signature."""
+        return self.request("DeleteSignatureRequest", "urn:zimbraAccount", {"signature": {"id": signature_id}})
 
     def get_default_identity(self) -> dict[str, Any]:
         """Retrieve the attributes of the account's default identity."""
