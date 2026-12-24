@@ -1,6 +1,19 @@
 # Changelog
 
 
+## [0.4.0] - 2026-12-24
+
+### Features
+
+- *(calendar)* Read and create events in any calendar
+- *(emails)* Add append_signature to create_draft and send_email
+- *(emails)* Add ZIMBRA_APPEND_SIGNATURE server default
+
+### Bug Fixes
+
+- *(emails)* Keep external images in quoted originals
+
+
 ## [0.3.0] - 2026-12-14
 
 ### Features
@@ -101,6 +114,7 @@
 - Add comprehensive tests for all client methods and tools
 - *(filters)* Cover rejected inputs and hypothetical headers
 
+[0.4.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.3.0...0.4.0
 [0.3.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.0...0.1.1
