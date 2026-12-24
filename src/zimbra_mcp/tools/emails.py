@@ -232,29 +232,74 @@ def _wants_signature(client: ZimbraClient, append_signature: bool | None, draft_
     return client.config.append_signature and not draft_id
 
 
+def _requested_signature(
+    client: ZimbraClient,
+    append_signature: bool | None,
+    signature_name: str | None,
+    draft_id: str | None,
+    reply: bool,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return whether to sign a message, and the signature to add if one applies.
+
+    Raises:
+        ValueError: signature_name is unknown or contradicts append_signature
+    """
+    if signature_name is None:
+        wanted = _wants_signature(client, append_signature, draft_id)
+        return wanted, _account_signature(client, reply) if wanted else None
+    if append_signature is False:
+        raise ValueError("signature_name cannot be combined with append_signature=False")
+    return True, _named_signature(client, signature_name)
+
+
+def _named_signature(client: ZimbraClient, name: str) -> dict[str, Any]:
+    """Return the signature with this exact name, placed as the account does.
+
+    Raises:
+        ValueError: no signature has this name
+    """
+    signatures = client.get_signatures()
+    signature = next((s for s in signatures if s["name"] == name), None)
+    if signature is None:
+        names = ", ".join(f'"{s["name"]}"' for s in signatures) or "none"
+        raise ValueError(f'Signature not found: "{name}". Available signatures: {names}')
+    return _placed_signature(signature, client.get_default_identity())
+
+
 def _account_signature(client: ZimbraClient, reply: bool) -> dict[str, Any] | None:
     """Return the signature Zimbra would add to a new message or a reply/forward.
 
     Uses the default identity's signature preferences. Without a configured default,
-    an account with a single signature uses it. The returned dict carries
-    below_quote=True when the account places signatures under the quoted original.
+    an account with a single signature uses it.
     """
     identity = client.get_default_identity()
+    if _default_signature_id(identity, reply) == _NO_SIGNATURE_ID:
+        return None
+    signature = _default_signature(identity, client.get_signatures(), reply)
+    return _placed_signature(signature, identity) if signature else None
+
+
+def _default_signature_id(identity: dict[str, Any], reply: bool) -> str | None:
+    """Return the signature ID set in the preferences for a new message or a reply/forward."""
     signature_id = identity.get("zimbraPrefDefaultSignatureId")
     if reply:
-        signature_id = identity.get("zimbraPrefForwardReplySignatureId") or signature_id
-    if signature_id == _NO_SIGNATURE_ID:
-        return None
+        return identity.get("zimbraPrefForwardReplySignatureId") or signature_id
+    return signature_id
 
-    signatures = client.get_signatures()
+
+def _default_signature(
+    identity: dict[str, Any], signatures: list[dict[str, Any]], reply: bool,
+) -> dict[str, Any] | None:
+    """Return the default signature among those of the account, if any."""
+    signature_id = _default_signature_id(identity, reply)
     if signature_id:
-        signature = next((s for s in signatures if s["id"] == signature_id), None)
-    else:
-        signature = signatures[0] if len(signatures) == 1 else None
-    if signature is None:
-        return None
-    below_quote = identity.get("zimbraPrefMailSignatureStyle") == "internet"
-    return {**signature, "below_quote": below_quote}
+        return next((s for s in signatures if s["id"] == signature_id), None)
+    return signatures[0] if len(signatures) == 1 else None
+
+
+def _placed_signature(signature: dict[str, Any], identity: dict[str, Any]) -> dict[str, Any]:
+    """Add below_quote, True when the account places signatures under the quoted original."""
+    return {**signature, "below_quote": identity.get("zimbraPrefMailSignatureStyle") == "internet"}
 
 
 def _append_signature(
@@ -775,6 +820,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         body_html: str | None = None,
         draft_id: str | None = None,
         append_signature: bool | None = None,
+        signature_name: str | None = None,
     ) -> dict[str, Any]:
         """Create an email draft (without sending it), or update an existing draft.
 
@@ -803,7 +849,9 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         the quoted original depending on the account's signature style. An HTML
         signature turns a plain-text message into HTML. When append_signature is
         omitted, the server default applies (ZIMBRA_APPEND_SIGNATURE), except with
-        draft_id: the existing draft may already be signed.
+        draft_id: the existing draft may already be signed. signature_name adds the
+        signature of that name instead (see list_signatures), for instance to match
+        the language of the message; append_signature is then not needed.
 
         Args:
             to: List of primary recipients (optional when replying)
@@ -817,6 +865,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             body_html: Message body as HTML (optional)
             draft_id: ID of an existing draft to replace with this content (optional)
             append_signature: Add the account signature (default: ZIMBRA_APPEND_SIGNATURE, false when unset or with draft_id)
+            signature_name: Exact name of the signature to add, in a new message or a reply/forward (optional)
 
         Returns:
             Information about the created draft
@@ -845,8 +894,12 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         if subject is None:
             return {"success": False, "error": "subject is required unless replying or forwarding"}
 
-        append_signature = _wants_signature(client, append_signature, draft_id)
-        signature = _account_signature(client, bool(orig_msg_id)) if append_signature else None
+        try:
+            signed, signature = _requested_signature(
+                client, append_signature, signature_name, draft_id, reply=bool(orig_msg_id),
+            )
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
         full_body, full_html, attach_msg_id, include_original = _compose(
             client, body, body_html, orig_msg_id, zimbra_reply_type, include_original, signature,
         )
@@ -882,9 +935,35 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 "The original is in another mailbox (shared folder): the draft is saved "
                 f"in the Drafts folder of {client.config.user}."
             )
-        if append_signature:
+        if signed:
             response["signature"] = signature["name"] if signature else None
         return response
+
+    @mcp.tool()
+    def list_signatures() -> dict[str, Any]:
+        """List the account signatures.
+
+        Returns:
+            Signatures with their name (usable as signature_name in create_draft), format
+            ("html" or "text") and whether append_signature=True picks them for a new
+            message (default) or a reply/forward (reply_default)
+        """
+        signatures = client.get_signatures()
+        identity = client.get_default_identity()
+        default = _default_signature(identity, signatures, reply=False)
+        reply_default = _default_signature(identity, signatures, reply=True)
+        return {
+            "signatures": [
+                {
+                    "name": signature["name"],
+                    "format": "html" if signature["html"] else "text",
+                    "default": signature is default,
+                    "reply_default": signature is reply_default,
+                }
+                for signature in signatures
+            ],
+            "total": len(signatures),
+        }
 
     @mcp.tool()
     def download_attachment(
@@ -963,6 +1042,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             draft_id: str | None = None,
             body_html: str | None = None,
             append_signature: bool | None = None,
+            signature_name: str | None = None,
         ) -> dict[str, Any]:
             """Send an email directly. WARNING: sends immediately, cannot be undone.
 
@@ -972,8 +1052,8 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
             Use "attachment" to attach it as .eml instead, or "none" to
             explicitly exclude it.
 
-            append_signature=True adds the account signature the way Zimbra does
-            (see create_draft).
+            append_signature=True adds the account signature the way Zimbra does, and
+            signature_name the signature of that name (see create_draft).
 
             Args:
                 to: List of primary recipients
@@ -987,12 +1067,17 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 draft_id: ID of an existing draft to send (optional)
                 body_html: Message body as HTML, sent alongside plain text (optional)
                 append_signature: Add the account signature (default: ZIMBRA_APPEND_SIGNATURE, false when unset or with draft_id)
+                signature_name: Exact name of the signature to add, in a new message or a reply/forward (optional)
 
             Returns:
                 Information about the sent email
             """
-            append_signature = _wants_signature(client, append_signature, draft_id)
-            signature = _account_signature(client, bool(orig_msg_id)) if append_signature else None
+            try:
+                signed, signature = _requested_signature(
+                    client, append_signature, signature_name, draft_id, reply=bool(orig_msg_id),
+                )
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
             full_body, full_html, attach_msg_id, include_original = _compose(
                 client, body, body_html, orig_msg_id, reply_type, include_original, signature,
             )
@@ -1016,7 +1101,7 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
                 "subject": subject,
                 "body_preview": full_body[:200] + "..." if len(full_body) > 200 else full_body,
             }
-            if append_signature:
+            if signed:
                 response["signature"] = signature["name"] if signature else None
             return response
 

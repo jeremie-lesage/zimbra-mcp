@@ -1465,3 +1465,91 @@ class TestSignatureTools:
         assert args[2] == "Hello\n\n-- \nBob\nACME"
         assert kwargs["body_html"] is None
         assert result["signature"] == "Short"
+
+
+class TestSignatureByName:
+    @pytest.fixture
+    def named(self, connected_client):
+        cfg = ZimbraConfig(url="https://z.test", user="u", password="p", enable_send=True)
+        tools = capture_tools(register_email_tools, connected_client, cfg)
+        _signature_client(connected_client, {"zimbraPrefDefaultSignatureId": "s1"}, [HTML_SIGNATURE, TEXT_SIGNATURE])
+        connected_client.create_draft = MagicMock(return_value={"m": {"id": "90"}})
+        connected_client.send_message = MagicMock(return_value={"m": {"id": "91"}})
+        return tools, connected_client
+
+    @pytest.mark.parametrize(("tool", "method"), [("create_draft", "create_draft"), ("send_email", "send_message")])
+    @pytest.mark.parametrize("extra", [{}, {"draft_id": "90"}, {"append_signature": True}])
+    def test_name_is_enough(self, named, tool, method, extra):
+        tools, client = named
+        result = tools[tool](to=["b@test.com"], subject="Hi", body="Hello", signature_name="Short", **extra)
+        assert getattr(client, method).call_args.args[2] == "Hello\n\n-- \nBob\nACME"
+        assert result["signature"] == "Short"
+
+    @pytest.mark.parametrize("reply_type", ["r", "w"])
+    @pytest.mark.parametrize(("style", "below"), [("outlook", False), ("internet", True)])
+    def test_reply_uses_name_and_account_placement(self, named, reply_type, style, below):
+        tools, client = named
+        identity = {"zimbraPrefForwardReplySignatureId": "s1", "zimbraPrefMailSignatureStyle": style}
+        _signature_client(client, identity, [HTML_SIGNATURE, TEXT_SIGNATURE])
+        client.get_message = MagicMock(return_value=HTML_ORIGINAL)
+        result = tools["create_draft"](to=["b@test.com"], subject="Hi", body_html="<p>Thanks</p>",
+                                       orig_msg_id="9", reply_type=reply_type, signature_name="Short")
+        html = client.create_draft.call_args.kwargs["body_html"]
+        assert (html.index("Bob<br>ACME") > html.index("<b>bold</b>")) is below
+        assert result["signature"] == "Short"
+
+    def test_name_overrides_no_signature_preference(self, named):
+        tools, client = named
+        client.get_default_identity.return_value = {
+            "zimbraPrefDefaultSignatureId": "11111111-1111-1111-1111-111111111111",
+        }
+        result = tools["create_draft"](to=["b@test.com"], subject="Hi", body="Hello", signature_name="Short")
+        assert result["signature"] == "Short"
+
+    @pytest.mark.parametrize("tool", ["create_draft", "send_email"])
+    @pytest.mark.parametrize("name", ["Nope", "short", ""])
+    def test_unknown_name_lists_names_and_writes_nothing(self, named, tool, name):
+        tools, client = named
+        result = tools[tool](to=["b@test.com"], subject="Hi", body="Hello", signature_name=name)
+        assert result["success"] is False
+        assert '"Work", "Short"' in result["error"]
+        client.create_draft.assert_not_called()
+        client.send_message.assert_not_called()
+
+    def test_account_without_signature(self, named):
+        tools, client = named
+        client.get_signatures.return_value = []
+        result = tools["create_draft"](to=["b@test.com"], subject="Hi", body="Hello", signature_name="Work")
+        assert result["success"] is False
+        assert "none" in result["error"]
+
+    @pytest.mark.parametrize("tool", ["create_draft", "send_email"])
+    def test_name_with_append_signature_false_is_refused(self, named, tool):
+        tools, client = named
+        result = tools[tool](to=["b@test.com"], subject="Hi", body="Hello",
+                             signature_name="Short", append_signature=False)
+        assert result["success"] is False
+        client.create_draft.assert_not_called()
+        client.send_message.assert_not_called()
+
+
+class TestListSignatures:
+    def test_names_format_and_defaults(self, email_tools):
+        tools, client = email_tools
+        identity = {"zimbraPrefDefaultSignatureId": "s1", "zimbraPrefForwardReplySignatureId": "s2"}
+        _signature_client(client, identity, [HTML_SIGNATURE, TEXT_SIGNATURE])
+        assert tools["list_signatures"]() == {"total": 2, "signatures": [
+            {"name": "Work", "format": "html", "default": True, "reply_default": False},
+            {"name": "Short", "format": "text", "default": False, "reply_default": True},
+        ]}
+
+    def test_reply_default_falls_back_to_default(self, email_tools):
+        tools, client = email_tools
+        _signature_client(client, {"zimbraPrefDefaultSignatureId": "s1"}, [HTML_SIGNATURE, TEXT_SIGNATURE])
+        signatures = tools["list_signatures"]()["signatures"]
+        assert [s["reply_default"] for s in signatures] == [True, False]
+
+    def test_no_signature(self, email_tools):
+        tools, client = email_tools
+        _signature_client(client, {}, [])
+        assert tools["list_signatures"]() == {"signatures": [], "total": 0}

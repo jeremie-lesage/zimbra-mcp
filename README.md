@@ -90,6 +90,7 @@ re-authenticate automatically.
 | `flag_emails` | Flag emails or remove their flag |
 | `delete_emails` | Delete emails (Trash by default; hard delete requires `ZIMBRA_ENABLE_HARD_DELETE=true`) |
 | `create_draft` | Create or update a draft (plain text or HTML), with optional reply (`r`), reply-all (`a`) or forward (`w`) support; a reply fills `to`, `cc` and `subject` from the original when omitted |
+| `list_signatures` | List the account signatures: name, format and which ones are the defaults |
 | `send_email` | Send an email directly (opt-in, requires `ZIMBRA_ENABLE_SEND=true`) |
 
 `search_emails` and `get_email` return `date` (milliseconds since the epoch) and `date_local`, the same
@@ -117,6 +118,10 @@ Pass `append_signature=True` to `create_draft` or `send_email` to add the accoun
 way the Zimbra web client does. Set `ZIMBRA_APPEND_SIGNATURE=true` to make that the default; a call
 can still pass `append_signature=False`. The default does not apply with `draft_id`, as the draft may
 already be signed: pass `append_signature=True` if the new content has no signature.
+
+Pass `signature_name="English"` to add the signature of that name instead, in a new message as in a
+reply or forward, `append_signature` not being needed. The name must match exactly: with an unknown one,
+nothing is created or sent and the error lists the available names, which `list_signatures` also returns.
 
 - **Which signature:** the default identity's default signature, or its reply/forward signature
   when `orig_msg_id` is set. An account with a single signature and no default uses it. When the
@@ -153,6 +158,7 @@ Examples:
 - **HTML reply:** `create_draft(to=[...], subject="Re: ...", body_html="<p>Thanks, <b>agreed</b>.</p>", orig_msg_id="123", reply_type="r")`
 - **Revise a draft:** `create_draft(to=[...], subject="Re: ...", body_html="<p>Revised</p>", draft_id="456")`
 - **Signed draft:** `create_draft(to=[...], subject="...", body_html="<p>Hello</p>", append_signature=True)`
+- **Draft with a given signature:** `create_draft(to=[...], subject="...", body_html="<p>Hello</p>", signature_name="English")`
 
 #### Zimbra Search Syntax
 
