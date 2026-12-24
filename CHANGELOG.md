@@ -1,6 +1,14 @@
 # Changelog
 
 
+## [0.5.0] - 2026-12-24
+
+### Features
+
+- *(emails)* Choose the signature by name
+- *(signatures)* Create, update and delete signatures
+
+
 ## [0.4.0] - 2026-12-24
 
 ### Features
@@ -114,6 +122,7 @@
 - Add comprehensive tests for all client methods and tools
 - *(filters)* Cover rejected inputs and hypothetical headers
 
+[0.5.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.3.0...0.4.0
 [0.3.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/jeremie-lesage/zimbra-mcp/compare/0.1.1...0.2.0
