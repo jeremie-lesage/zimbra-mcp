@@ -23,6 +23,9 @@ from zimbra_mcp.tools.calendar import _zone
 from zimbra_mcp.tools.folder_tree import _folder_target_id, _root_folders, _subfolders
 from zimbra_mcp.tools.tags import ZIMBRA_COLORS
 
+LAST_SYSTEM_FOLDER_ID = 255
+DISCARD_FOLDER_IDS = {"3", "4"}
+
 
 _DATE_OPERATORS = (
     "after", "before", "date", "mdate", "day", "week", "month", "year",
@@ -732,6 +735,46 @@ def register_email_tools(mcp: FastMCP, client: ZimbraClient, config: ZimbraConfi
         return {"success": True, "created": True, **created[0]}
 
     @mcp.tool()
+    def move_folder(folder: str, parent: str) -> dict[str, Any]:
+        """Move a mail folder, with its emails and subfolders, under another folder.
+
+        The folder keeps its name and its ID. System folders, the root of a
+        shared folder, moves between two mailboxes and moves to the Trash or
+        Junk are refused, as is a destination that already has a subfolder of
+        that name.
+
+        Args:
+            folder: Path or ID of the folder to move
+            parent: Path or ID of the destination parent folder
+
+        Returns:
+            The folder ID with its previous and new paths
+        """
+        if not folder.strip() or not parent.strip():
+            return {"success": False, "error": "Both folder and parent are required"}
+
+        roots = _root_folders(client.get_folder("/", traverse_mountpoints=True))
+        source = _resolve_folder(roots, folder)
+        if source is None:
+            return {"success": False, "error": f"Folder not found: {folder}"}
+        target = _resolve_folder(roots, parent)
+        if target is None:
+            return {"success": False, "error": f"Parent folder not found: {parent}"}
+
+        error = _folder_move_error(source, target)
+        if error:
+            return {"success": False, "error": error}
+
+        node, info = source
+        client.move_folder(str(node["id"]), _folder_target_id(target[0]))
+        return {
+            "success": True,
+            "id": str(node["id"]),
+            "previous_path": info["path"],
+            "path": f"{target[1]['path']}/{node['name']}",
+        }
+
+    @mcp.tool()
     def move_emails(msg_ids: list[str], folder_id: str) -> dict[str, Any]:
         """Move emails to a folder.
 
@@ -1388,6 +1431,26 @@ def _resolve_folder(roots: list[dict], parent: str | None) -> tuple[dict, dict] 
     for node, info in pairs:
         if parent.strip() in _folder_ids(node):
             return node, info
+    return None
+
+
+def _folder_move_error(source: tuple[dict, dict], target: tuple[dict, dict]) -> str | None:
+    """Return why a folder cannot be moved under another one, or None when it can."""
+    node, info = source
+    parent_node, parent_info = target
+    mailbox, _, local_id = str(node["id"]).rpartition(":")
+    parent_mailbox, _, parent_id = _folder_target_id(parent_node).rpartition(":")
+
+    if node.get("rid") or (local_id.isdigit() and int(local_id) <= LAST_SYSTEM_FOLDER_ID):
+        return f"System folders and shared folder roots cannot be moved: {info['path']}"
+    if mailbox != parent_mailbox:
+        return "A folder cannot be moved to another mailbox"
+    if parent_info["path"] == info["path"] or parent_info["path"].startswith(info["path"] + "/"):
+        return "A folder cannot be moved into itself or one of its subfolders"
+    if parent_id in DISCARD_FOLDER_IDS or parent_node.get("absFolderPath", "").startswith(("/Trash", "/Junk")):
+        return "A folder cannot be moved to the Trash or Junk with this tool"
+    if any(child.get("name", "").lower() == node["name"].lower() for child in _subfolders(parent_node)):
+        return f"{parent_info['path']} already contains a folder named {node['name']!r}"
     return None
 
 
