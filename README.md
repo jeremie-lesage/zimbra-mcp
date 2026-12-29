@@ -86,6 +86,7 @@ re-authenticate automatically.
 | `list_folders` | List mail folders, shared folders included, one level at a time: `path` picks the parent, `depth` the number of levels (`None` for the whole tree), `compact` keeps only id and path |
 | `search_folder` | Search for a folder by name or path (partial match ignoring case and accents; `compact` keeps only id and path) |
 | `create_folder` | Create a mail folder (`name`, `parent` path or ID, `color`); under a shared folder it is created in the owner's mailbox, and an existing folder is returned with `"created": false` |
+| `move_folder` | Move a folder with its emails and subfolders under another one (`folder`, `parent`: path or ID); system folders, moves between mailboxes, to the Trash or Junk, and name conflicts are refused |
 | `move_emails` | Move emails to a folder |
 | `mark_as_read` | Mark emails as read or unread |
 | `flag_emails` | Flag emails or remove their flag |

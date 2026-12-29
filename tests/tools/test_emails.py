@@ -27,6 +27,7 @@ from zimbra_mcp.tools.emails import (
     _reply_subject,
     _safe_filename,
     _tag_names,
+    _folder_move_error,
     register_email_tools,
 )
 
@@ -722,6 +723,108 @@ class TestCreateFolderTool:
         assert result["success"] is False
         assert "Nope/Nope" in result["error"]
         client.create_folder.assert_not_called()
+
+
+class TestMoveFolderTool:
+    def _tools(self, email_tools):
+        tools, client = email_tools
+        client.get_folder = MagicMock(return_value={
+            "folder": {
+                "id": "1",
+                "name": "USER_ROOT",
+                "folder": [
+                    {"id": "2", "name": "Inbox", "folder": {"id": "600", "name": "ACME"}},
+                    {"id": "3", "name": "Trash", "folder": {"id": "601", "name": "Old", "absFolderPath": "/Trash/Old"}},
+                    {"id": "4", "name": "Junk"},
+                    {
+                        "id": "500",
+                        "name": "Archives",
+                        "folder": [
+                            {"id": "501", "name": "Clients"},
+                            {"id": "502", "name": "Done", "folder": {"id": "503", "name": "acme"}},
+                        ],
+                    },
+                ],
+                "link": {
+                    "id": "300",
+                    "name": "info_jeci",
+                    "owner": "info@jeci.fr",
+                    "zid": "abc",
+                    "rid": 1,
+                    "folder": [{"id": "abc:400", "name": "Dossiers"}, {"id": "abc:401", "name": "2026"}],
+                },
+            }
+        })
+        client.move_folder = MagicMock(return_value={"action": {}})
+        return tools, client
+
+    def test_by_path_or_id(self, email_tools):
+        tools, client = self._tools(email_tools)
+
+        for folder, parent in (("Inbox/ACME", "Archives/Clients"), ("600", "501")):
+            result = tools["move_folder"](folder, parent)
+            client.move_folder.assert_called_with("600", "501")
+            assert result == {
+                "success": True,
+                "id": "600",
+                "previous_path": "USER_ROOT/Inbox/ACME",
+                "path": "USER_ROOT/Archives/Clients/ACME",
+            }
+
+    def test_inside_shared_mailbox(self, email_tools):
+        tools, client = self._tools(email_tools)
+
+        assert tools["move_folder"]("abc:401", "info_jeci/Dossiers")["success"] is True
+        client.move_folder.assert_called_with("abc:401", "abc:400")
+
+    @pytest.mark.parametrize("folder,parent", [
+        ("Inbox", "Archives"),
+        ("USER_ROOT", "Archives"),
+        ("info_jeci", "Archives"),
+        ("Inbox/ACME", "info_jeci"),
+        ("abc:401", "Archives"),
+        ("Archives", "Archives"),
+        ("Archives", "Archives/Clients"),
+        ("Inbox/ACME", "Trash"),
+        ("Inbox/ACME", "Trash/Old"),
+        ("Inbox/ACME", "Junk"),
+        ("Inbox/ACME", "Archives/Done"),
+        ("Inbox/ACME", "Inbox"),
+        ("Nope", "Archives"),
+        ("Inbox/ACME", "Nope"),
+        ("", "Archives"),
+        ("Inbox/ACME", " "),
+    ])
+    def test_refused(self, email_tools, folder, parent):
+        tools, client = self._tools(email_tools)
+
+        result = tools["move_folder"](folder, parent)
+
+        assert result["success"] is False
+        assert result["error"]
+        client.move_folder.assert_not_called()
+
+
+class TestFolderMoveError:
+    SOURCE = ({"id": "600", "name": "ACME"}, {"path": "USER_ROOT/ACME"})
+
+    def test_allowed(self):
+        target = ({"id": "501", "name": "Clients"}, {"path": "USER_ROOT/Clients"})
+
+        assert _folder_move_error(self.SOURCE, target) is None
+
+    def test_sibling_with_same_prefix_is_not_a_subfolder(self):
+        target = ({"id": "501", "name": "ACME 2"}, {"path": "USER_ROOT/ACME 2"})
+
+        assert _folder_move_error(self.SOURCE, target) is None
+
+    def test_name_conflict(self):
+        target = (
+            {"id": "501", "name": "Clients", "folder": {"id": "502", "name": "acme"}},
+            {"path": "USER_ROOT/Clients"},
+        )
+
+        assert "already contains" in _folder_move_error(self.SOURCE, target)
 
 
 class TestSearchEmailsInFolder:

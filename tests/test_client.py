@@ -290,6 +290,16 @@ class TestCreateFolder:
         assert "color" not in params["folder"]
 
 
+class TestMoveFolder:
+    def test_params(self, connected_client):
+        resp = _make_ok_response("FolderActionResponse", {"action": {}})
+        _setup_response(connected_client, resp)
+
+        connected_client.move_folder("6", "5")
+        params = _get_request_params(connected_client)
+        assert params["action"] == {"id": "6", "op": "move", "l": "5"}
+
+
 class TestMoveMessages:
     def test_params(self, connected_client):
         resp = _make_ok_response("MsgActionResponse", {"action": {}})

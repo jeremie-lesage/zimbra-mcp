@@ -277,6 +277,19 @@ class ZimbraClient:
             folder["color"] = color
         return self.request("CreateFolderRequest", "urn:zimbraMail", {"folder": folder})
 
+    def move_folder(self, folder_id: str, parent_id: str) -> dict[str, Any]:
+        """Move a folder, with its emails and subfolders, under another folder.
+
+        Args:
+            folder_id: ID of the folder to move
+            parent_id: Destination parent folder ID
+
+        Returns:
+            Operation result
+        """
+        params = {"action": {"id": folder_id, "op": "move", "l": parent_id}}
+        return self.request("FolderActionRequest", "urn:zimbraMail", params)
+
     def move_messages(self, msg_ids: list[str], folder_id: str) -> dict[str, Any]:
         """Move messages to a folder.
 
